@@ -325,14 +325,12 @@ fun LauncherScreen(
                             .background(surfaceColor, RoundedCornerShape(10.dp))
                             .border(1.dp, mutedColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
                             .clickable { onOpenSettings("main") }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Opciones",
-                            color = fgColor,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = fontFamily
+                        SettingsGearIcon(
+                            tint = fgColor,
+                            size = 18.dp
                         )
                     }
                 }
@@ -950,6 +948,45 @@ private fun DrawerModePill(
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             fontFamily = fontFamily
         )
+    }
+}
+
+@Composable
+private fun SettingsGearIcon(
+    tint: Color,
+    size: Dp = 18.dp
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val cx = this.size.width / 2f
+        val cy = this.size.height / 2f
+        val stroke = (this.size.width * 0.11f).coerceAtLeast(1.6f)
+        val innerR = this.size.width * 0.16f
+        val ringR = this.size.width * 0.31f
+        val toothInner = this.size.width * 0.35f
+        val toothOuter = this.size.width * 0.46f
+
+        drawCircle(
+            color = tint,
+            radius = innerR,
+            center = Offset(cx, cy),
+            style = Stroke(width = stroke)
+        )
+        drawCircle(
+            color = tint,
+            radius = ringR,
+            center = Offset(cx, cy),
+            style = Stroke(width = stroke)
+        )
+        for (i in 0 until 8) {
+            val angle = Math.toRadians((i * 45).toDouble())
+            drawLine(
+                color = tint,
+                start = Offset(cx + (toothInner * cos(angle)).toFloat(), cy + (toothInner * sin(angle)).toFloat()),
+                end = Offset(cx + (toothOuter * cos(angle)).toFloat(), cy + (toothOuter * sin(angle)).toFloat()),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
+        }
     }
 }
 

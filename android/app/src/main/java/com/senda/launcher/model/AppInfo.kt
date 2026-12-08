@@ -57,7 +57,18 @@ data class InstalledApp(
     val category: AppCategory,
     val matchReason: String,
     val isPinned: Boolean = false,
-    val isHidden: Boolean = false
+    val isHidden: Boolean = false,
+    val shortcutPackage: String? = null,
+    val shortcutId: String? = null,
+    val launchUri: String? = null
+)
+
+data class SavedWebShortcut(
+    val idKey: String,
+    val label: String,
+    val shortcutPackage: String? = null,
+    val shortcutId: String? = null,
+    val launchUri: String? = null
 )
 
 data class WeatherInfo(

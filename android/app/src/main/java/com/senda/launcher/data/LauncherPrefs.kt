@@ -6,8 +6,11 @@ import com.senda.launcher.model.FontScaleMode
 import com.senda.launcher.model.IconStyleMode
 import com.senda.launcher.model.LauncherSettings
 import com.senda.launcher.model.LauncherThemeMode
+import com.senda.launcher.model.SavedWebShortcut
 import com.senda.launcher.model.WeatherInfo
 import com.senda.launcher.model.WeatherSourceMode
+import org.json.JSONArray
+import org.json.JSONObject
 
 class LauncherPrefs(context: Context) {
 
@@ -119,5 +122,59 @@ class LauncherPrefs(context: Context) {
             .putString("wx_city", info.city)
             .putLong("wx_ts", info.updatedAtMillis)
             .apply()
+    }
+
+    fun loadWebShortcuts(): List<SavedWebShortcut> {
+        val raw = prefs.getString("web_shortcuts_json", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<SavedWebShortcut>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val idKey = obj.optString("idKey").trim()
+                val label = obj.optString("label").trim()
+                if (idKey.isNotEmpty() && label.isNotEmpty()) {
+                    list.add(
+                        SavedWebShortcut(
+                            idKey = idKey,
+                            label = label,
+                            shortcutPackage = obj.optString("shortcutPackage").ifBlank { null },
+                            shortcutId = obj.optString("shortcutId").ifBlank { null },
+                            launchUri = obj.optString("launchUri").ifBlank { null }
+                        )
+                    )
+                }
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveWebShortcut(item: SavedWebShortcut) {
+        val current = loadWebShortcuts().filterNot { it.idKey == item.idKey }.toMutableList()
+        current.add(item)
+        persistWebShortcuts(current)
+    }
+
+    fun removeWebShortcut(idKey: String) {
+        val updated = loadWebShortcuts().filterNot { it.idKey == idKey }
+        persistWebShortcuts(updated)
+    }
+
+    private fun persistWebShortcuts(items: List<SavedWebShortcut>) {
+        val arr = JSONArray()
+        items.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("idKey", item.idKey)
+                    put("label", item.label)
+                    put("shortcutPackage", item.shortcutPackage ?: "")
+                    put("shortcutId", item.shortcutId ?: "")
+                    put("launchUri", item.launchUri ?: "")
+                }
+            )
+        }
+        prefs.edit().putString("web_shortcuts_json", arr.toString()).apply()
     }
 }

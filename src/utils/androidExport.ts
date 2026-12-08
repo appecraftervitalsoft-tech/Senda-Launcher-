@@ -132,6 +132,16 @@ export function generateAndroidProjectFiles(
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="com.android.launcher.action.INSTALL_SHORTCUT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <service
@@ -299,7 +309,18 @@ data class InstalledApp(
     val category: AppCategory,
     val matchReason: String,
     val isPinned: Boolean = false,
-    val isHidden: Boolean = false
+    val isHidden: Boolean = false,
+    val shortcutPackage: String? = null,
+    val shortcutId: String? = null,
+    val launchUri: String? = null
+)
+
+data class SavedWebShortcut(
+    val idKey: String,
+    val label: String,
+    val shortcutPackage: String? = null,
+    val shortcutId: String? = null,
+    val launchUri: String? = null
 )
 
 data class WeatherInfo(
@@ -669,8 +690,11 @@ import ${pkgId}.model.FontScaleMode
 import ${pkgId}.model.IconStyleMode
 import ${pkgId}.model.LauncherSettings
 import ${pkgId}.model.LauncherThemeMode
+import ${pkgId}.model.SavedWebShortcut
 import ${pkgId}.model.WeatherInfo
 import ${pkgId}.model.WeatherSourceMode
+import org.json.JSONArray
+import org.json.JSONObject
 
 class LauncherPrefs(context: Context) {
 
@@ -782,6 +806,60 @@ class LauncherPrefs(context: Context) {
             .putString("wx_city", info.city)
             .putLong("wx_ts", info.updatedAtMillis)
             .apply()
+    }
+
+    fun loadWebShortcuts(): List<SavedWebShortcut> {
+        val raw = prefs.getString("web_shortcuts_json", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<SavedWebShortcut>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val idKey = obj.optString("idKey").trim()
+                val label = obj.optString("label").trim()
+                if (idKey.isNotEmpty() && label.isNotEmpty()) {
+                    list.add(
+                        SavedWebShortcut(
+                            idKey = idKey,
+                            label = label,
+                            shortcutPackage = obj.optString("shortcutPackage").ifBlank { null },
+                            shortcutId = obj.optString("shortcutId").ifBlank { null },
+                            launchUri = obj.optString("launchUri").ifBlank { null }
+                        )
+                    )
+                }
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveWebShortcut(item: SavedWebShortcut) {
+        val current = loadWebShortcuts().filterNot { it.idKey == item.idKey }.toMutableList()
+        current.add(item)
+        persistWebShortcuts(current)
+    }
+
+    fun removeWebShortcut(idKey: String) {
+        val updated = loadWebShortcuts().filterNot { it.idKey == idKey }
+        persistWebShortcuts(updated)
+    }
+
+    private fun persistWebShortcuts(items: List<SavedWebShortcut>) {
+        val arr = JSONArray()
+        items.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("idKey", item.idKey)
+                    put("label", item.label)
+                    put("shortcutPackage", item.shortcutPackage ?: "")
+                    put("shortcutId", item.shortcutId ?: "")
+                    put("launchUri", item.launchUri ?: "")
+                }
+            )
+        }
+        prefs.edit().putString("web_shortcuts_json", arr.toString()).apply()
     }
 }
 `;
@@ -926,41 +1004,53 @@ class WeatherRepository(private val context: Context) {
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Process
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import ${pkgId}.classifier.AutoCategorizer
+import ${pkgId}.model.AppCategory
 import ${pkgId}.model.InstalledApp
+import ${pkgId}.model.SavedWebShortcut
 
 class AppRepository(private val context: Context) {
 
     private val iconCache = mutableMapOf<String, ImageBitmap?>()
+    private val launchTargetMap = mutableMapOf<String, InstalledApp>()
+    private val shortcutInfoMap = mutableMapOf<String, ShortcutInfo>()
 
     fun loadLaunchableApps(
         pinnedPackages: Set<String>,
-        focusMode: Boolean = false
+        focusMode: Boolean = false,
+        savedWebShortcuts: List<SavedWebShortcut> = emptyList()
     ): List<InstalledApp> {
         val pm = context.packageManager
-        val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
-            addCategory(Intent.CATEGORY_LAUNCHER)
+        val ownPackage = context.packageName
+        val launcherApps = try {
+            context.getSystemService(LauncherApps::class.java)
+        } catch (_: Exception) {
+            null
         }
 
-        val resolveInfos = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
-        val ownPackage = context.packageName
+        val appMap = linkedMapOf<String, InstalledApp>()
 
-        return resolveInfos
-            .asSequence()
-            .filter { it.activityInfo.packageName != ownPackage }
-            .map { info ->
-                val pkg = info.activityInfo.packageName
-                val label = info.loadLabel(pm).toString()
-                val (category, reason) = AutoCategorizer.classify(label, info.activityInfo.applicationInfo)
+        try {
+            val activityInfos = launcherApps?.getActivityList(null, Process.myUserHandle()).orEmpty()
+            for (lai in activityInfos) {
+                val appInfo = lai.applicationInfo
+                val pkg = appInfo.packageName
+                if (pkg == ownPackage || appMap.containsKey(pkg)) continue
+                val label = lai.label?.toString()?.trim().takeUnless { it.isNullOrEmpty() } ?: pkg
+                val (category, reason) = AutoCategorizer.classify(label, appInfo)
                 val hideInFocus = focusMode && (category.name == "SOCIAL" || category.name == "JUEGOS")
-
-                InstalledApp(
+                appMap[pkg] = InstalledApp(
                     label = label,
                     packageName = pkg,
                     category = category,
@@ -969,9 +1059,81 @@ class AppRepository(private val context: Context) {
                     isHidden = hideInFocus
                 )
             }
-            .distinctBy { it.packageName }
-            .sortedBy { it.label.lowercase() }
-            .toList()
+        } catch (_: Exception) {
+        }
+
+        try {
+            val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            }
+            val resolveInfos = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
+            for (info in resolveInfos) {
+                val pkg = info.activityInfo.packageName
+                if (pkg == ownPackage || appMap.containsKey(pkg)) continue
+                val label = info.loadLabel(pm).toString()
+                val (category, reason) = AutoCategorizer.classify(label, info.activityInfo.applicationInfo)
+                val hideInFocus = focusMode && (category.name == "SOCIAL" || category.name == "JUEGOS")
+                appMap[pkg] = InstalledApp(
+                    label = label,
+                    packageName = pkg,
+                    category = category,
+                    matchReason = reason,
+                    isPinned = pinnedPackages.contains(pkg),
+                    isHidden = hideInFocus
+                )
+            }
+        } catch (_: Exception) {
+        }
+
+        shortcutInfoMap.clear()
+        try {
+            if (launcherApps != null && launcherApps.hasShortcutHostPermission()) {
+                val query = LauncherApps.ShortcutQuery().apply {
+                    setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+                }
+                val pinnedShortcuts = launcherApps.getShortcuts(query, Process.myUserHandle()).orEmpty()
+                for (sc in pinnedShortcuts) {
+                    val key = "shortcut:\${sc.\`package\`}:\${sc.id}"
+                    shortcutInfoMap[key] = sc
+                    if (!appMap.containsKey(key)) {
+                        val label = (sc.shortLabel ?: sc.longLabel ?: sc.\`package\`).toString().trim()
+                        if (label.isNotEmpty()) {
+                            appMap[key] = InstalledApp(
+                                label = label,
+                                packageName = key,
+                                category = AppCategory.UTILIDADES,
+                                matchReason = "Acceso web / navegador",
+                                isPinned = pinnedPackages.contains(key),
+                                isHidden = false,
+                                shortcutPackage = sc.\`package\`,
+                                shortcutId = sc.id
+                            )
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        for (saved in savedWebShortcuts) {
+            if (appMap.containsKey(saved.idKey)) continue
+            appMap[saved.idKey] = InstalledApp(
+                label = saved.label,
+                packageName = saved.idKey,
+                category = AppCategory.UTILIDADES,
+                matchReason = "App web / navegador",
+                isPinned = pinnedPackages.contains(saved.idKey),
+                isHidden = false,
+                shortcutPackage = saved.shortcutPackage,
+                shortcutId = saved.shortcutId,
+                launchUri = saved.launchUri
+            )
+        }
+
+        val sorted = appMap.values.sortedBy { it.label.lowercase() }
+        launchTargetMap.clear()
+        sorted.forEach { launchTargetMap[it.packageName] = it }
+        return sorted
     }
 
     fun getAppIcon(packageName: String): ImageBitmap? {
@@ -979,19 +1141,22 @@ class AppRepository(private val context: Context) {
             return iconCache[packageName]
         }
         val bitmap = try {
-            val drawable = context.packageManager.getApplicationIcon(packageName)
-            val bmp: Bitmap = if (drawable is BitmapDrawable && drawable.bitmap != null) {
-                drawable.bitmap
+            val shortcutInfo = shortcutInfoMap[packageName]
+            val drawable: Drawable? = if (shortcutInfo != null) {
+                val launcherApps = context.getSystemService(LauncherApps::class.java)
+                launcherApps?.getShortcutIconDrawable(
+                    shortcutInfo,
+                    context.resources.displayMetrics.densityDpi
+                )
+            } else if (packageName.startsWith("webapp:")) {
+                null
+            } else if (packageName.startsWith("shortcut:")) {
+                val hostPkg = launchTargetMap[packageName]?.shortcutPackage
+                if (!hostPkg.isNullOrBlank()) context.packageManager.getApplicationIcon(hostPkg) else null
             } else {
-                val width = drawable.intrinsicWidth.coerceAtLeast(96)
-                val height = drawable.intrinsicHeight.coerceAtLeast(96)
-                val created = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(created)
-                drawable.setBounds(0, 0, canvas.width, canvas.height)
-                drawable.draw(canvas)
-                created
+                context.packageManager.getApplicationIcon(packageName)
             }
-            bmp.asImageBitmap()
+            drawable?.let { drawableToBitmap(it).asImageBitmap() }
         } catch (_: Exception) {
             null
         }
@@ -999,11 +1164,70 @@ class AppRepository(private val context: Context) {
         return bitmap
     }
 
+    private fun drawableToBitmap(drawable: Drawable): Bitmap {
+        return if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            drawable.bitmap
+        } else {
+            val width = drawable.intrinsicWidth.coerceAtLeast(96)
+            val height = drawable.intrinsicHeight.coerceAtLeast(96)
+            val created = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(created)
+            drawable.setBounds(0, 0, canvas.width, canvas.height)
+            drawable.draw(canvas)
+            created
+        }
+    }
+
     fun launchApp(packageName: String) {
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
-        launchIntent?.let {
-            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(it)
+        val target = launchTargetMap[packageName]
+        if (target?.shortcutPackage != null && target.shortcutId != null) {
+            try {
+                val launcherApps = context.getSystemService(LauncherApps::class.java)
+                launcherApps?.startShortcut(
+                    target.shortcutPackage,
+                    target.shortcutId,
+                    null,
+                    null,
+                    Process.myUserHandle()
+                )
+                return
+            } catch (_: Exception) {
+            }
+        }
+
+        if (!target?.launchUri.isNullOrBlank()) {
+            try {
+                val raw = target!!.launchUri!!
+                val intent = if (raw.startsWith("intent:") || raw.contains("#Intent")) {
+                    Intent.parseUri(raw, Intent.URI_INTENT_SCHEME)
+                } else {
+                    val normalized = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://\$raw"
+                    Intent(Intent.ACTION_VIEW, Uri.parse(normalized))
+                }
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                return
+            } catch (_: Exception) {
+            }
+        }
+
+        try {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+            if (launchIntent != null) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(launchIntent)
+                return
+            }
+        } catch (_: Exception) {
+        }
+
+        try {
+            val launcherApps = context.getSystemService(LauncherApps::class.java)
+            val activity = launcherApps?.getActivityList(packageName, Process.myUserHandle())?.firstOrNull()
+            if (activity != null) {
+                launcherApps.startMainActivity(activity.componentName, Process.myUserHandle(), null, null)
+            }
+        } catch (_: Exception) {
         }
     }
 }
@@ -1042,8 +1266,10 @@ fun SettingsScreen(
     apps: List<InstalledApp>,
     pinnedPackages: Set<String>,
     dockApps: List<InstalledApp>,
+    webShortcuts: List<SavedWebShortcut>,
     notificationPermissionGranted: Boolean,
     locationPermissionGranted: Boolean,
+    locationPermissionHint: String? = null,
     isDefaultLauncher: Boolean,
     biometricAvailable: Boolean,
     initialPage: String = "main",
@@ -1055,11 +1281,15 @@ fun SettingsScreen(
     onOpenRestrictedSettings: () -> Unit,
     onOpenDefaultHomeSettings: () -> Unit,
     onOpenSecuritySettings: () -> Unit,
+    onAddWebShortcut: (String, String) -> Unit,
+    onRemoveWebShortcut: (String) -> Unit,
     onTestLock: () -> Unit,
     onClose: () -> Unit
 ) {
     var page by remember(initialPage) { mutableStateOf(initialPage) }
     var cityInput by remember(settings.weatherCity) { mutableStateOf(settings.weatherCity) }
+    var webAppTitle by remember { mutableStateOf("") }
+    var webAppUrl by remember { mutableStateOf("") }
 
     val (bgColor, surfaceColor, fgColor, mutedColor) = when (settings.theme) {
         LauncherThemeMode.CLARO -> listOf(Color(0xFFF7F7F3), Color(0xFFFFFFFF), Color(0xFF18181B), Color(0xFF71717A))
@@ -1353,6 +1583,31 @@ fun SettingsScreen(
                     fontFamily = fontFamily,
                     onClick = onRequestWeatherGps
                 )
+                if (!locationPermissionGranted && !locationPermissionHint.isNullOrBlank()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(surfaceColor, RoundedCornerShape(10.dp))
+                            .border(1.dp, mutedColor.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenRestrictedSettings)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = locationPermissionHint,
+                            color = mutedColor,
+                            fontSize = 12.sp,
+                            fontFamily = fontFamily
+                        )
+                        Text(
+                            text = "Abrir ajustes de la app → Permisos → Ubicación",
+                            color = fgColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = fontFamily
+                        )
+                    }
+                }
                 SettingsActionRow(
                     title = "Sector de notificaciones en pantalla",
                     value = if (settings.showNotificationsPanel) "Visible" else "Oculto",
@@ -1523,6 +1778,115 @@ fun SettingsScreen(
                     fontFamily = fontFamily,
                     onClick = { onUpdateSettings(settings.copy(focusMode = !settings.focusMode)) }
                 )
+
+                HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
+
+                OptionSectionTitle("Apps web / instaladas desde el navegador", mutedColor, fontFamily)
+                Text(
+                    text = "Senda acepta accesos directos enviados desde el navegador al agregar a pantalla de inicio, o puedes añadir cualquier enlace web aquí:",
+                    color = mutedColor,
+                    fontSize = 12.sp,
+                    fontFamily = fontFamily
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(surfaceColor, RoundedCornerShape(10.dp))
+                            .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        if (webAppTitle.isEmpty()) {
+                            Text(
+                                text = "Nombre (ej. Vino, YouTube Music)",
+                                color = mutedColor,
+                                fontSize = 13.sp,
+                                fontFamily = fontFamily
+                            )
+                        }
+                        BasicTextField(
+                            value = webAppTitle,
+                            onValueChange = { webAppTitle = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = fgColor, fontSize = 13.sp, fontFamily = fontFamily),
+                            cursorBrush = SolidColor(fgColor),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(surfaceColor, RoundedCornerShape(10.dp))
+                                .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            if (webAppUrl.isEmpty()) {
+                                Text(
+                                    text = "URL (ej. https://...)",
+                                    color = mutedColor,
+                                    fontSize = 13.sp,
+                                    fontFamily = fontFamily
+                                )
+                            }
+                            BasicTextField(
+                                value = webAppUrl,
+                                onValueChange = { webAppUrl = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = fgColor, fontSize = 13.sp, fontFamily = fontFamily),
+                                cursorBrush = SolidColor(fgColor),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        ChoiceChip(
+                            label = "Agregar",
+                            selected = webAppTitle.isNotBlank() && webAppUrl.isNotBlank(),
+                            fgColor = fgColor,
+                            surfaceColor = surfaceColor,
+                            mutedColor = mutedColor,
+                            fontFamily = fontFamily,
+                            onClick = {
+                                if (webAppTitle.isNotBlank() && webAppUrl.isNotBlank()) {
+                                    onAddWebShortcut(webAppTitle.trim(), webAppUrl.trim())
+                                    webAppTitle = ""
+                                    webAppUrl = ""
+                                }
+                            }
+                        )
+                    }
+
+                    webShortcuts.forEach { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(surfaceColor, RoundedCornerShape(10.dp))
+                                .border(1.dp, mutedColor.copy(alpha = 0.18f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = item.label, color = fgColor, fontSize = 13.sp, fontFamily = fontFamily)
+                                val sub = item.launchUri ?: item.shortcutPackage ?: "Acceso directo"
+                                Text(text = sub, color = mutedColor, fontSize = 11.sp, fontFamily = fontFamily, maxLines = 1)
+                            }
+                            Text(
+                                text = "Quitar",
+                                color = mutedColor,
+                                fontSize = 12.sp,
+                                fontFamily = fontFamily,
+                                modifier = Modifier
+                                    .clickable { onRemoveWebShortcut(item.idKey) }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
                 HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
 
                 OptionSectionTitle("Pantalla de bloqueo y huella", mutedColor, fontFamily)
@@ -1954,14 +2318,12 @@ fun LauncherScreen(
                             .background(surfaceColor, RoundedCornerShape(10.dp))
                             .border(1.dp, mutedColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
                             .clickable { onOpenSettings("main") }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Opciones",
-                            color = fgColor,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = fontFamily
+                        SettingsGearIcon(
+                            tint = fgColor,
+                            size = 18.dp
                         )
                     }
                 }
@@ -2554,6 +2916,45 @@ private fun DrawerModePill(
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             fontFamily = fontFamily
         )
+    }
+}
+
+@Composable
+private fun SettingsGearIcon(
+    tint: Color,
+    size: Dp = 18.dp
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val cx = this.size.width / 2f
+        val cy = this.size.height / 2f
+        val stroke = (this.size.width * 0.11f).coerceAtLeast(1.6f)
+        val innerR = this.size.width * 0.16f
+        val ringR = this.size.width * 0.31f
+        val toothInner = this.size.width * 0.35f
+        val toothOuter = this.size.width * 0.46f
+
+        drawCircle(
+            color = tint,
+            radius = innerR,
+            center = Offset(cx, cy),
+            style = Stroke(width = stroke)
+        )
+        drawCircle(
+            color = tint,
+            radius = ringR,
+            center = Offset(cx, cy),
+            style = Stroke(width = stroke)
+        )
+        for (i in 0 until 8) {
+            val angle = Math.toRadians((i * 45).toDouble())
+            drawLine(
+                color = tint,
+                start = Offset(cx + (toothInner * cos(angle)).toFloat(), cy + (toothInner * sin(angle)).toFloat()),
+                end = Offset(cx + (toothOuter * cos(angle)).toFloat(), cy + (toothOuter * sin(angle)).toFloat()),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
+        }
     }
 }
 
@@ -3259,6 +3660,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -3275,6 +3677,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.runtime.*
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import ${pkgId}.data.AppRepository
@@ -3283,6 +3686,7 @@ import ${pkgId}.data.WeatherRepository
 import ${pkgId}.model.AppNotificationItem
 import ${pkgId}.model.InstalledApp
 import ${pkgId}.model.LauncherSettings
+import ${pkgId}.model.SavedWebShortcut
 import ${pkgId}.model.WeatherInfo
 import ${pkgId}.model.WeatherSourceMode
 import ${pkgId}.service.NotificationStore
@@ -3316,19 +3720,12 @@ class MainActivity : FragmentActivity() {
     private var homeResetSignal by mutableIntStateOf(0)
     private var isLockedState by mutableStateOf(false)
     private var lockErrorHint by mutableStateOf<String?>(null)
+    private var locationPermissionHint by mutableStateOf<String?>(null)
+    private var webShortcutsState by mutableStateOf<List<SavedWebShortcut>>(emptyList())
 
-    private val locationPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            locationPermissionGranted = granted
-            if (granted) {
-                val updated = settingsState.copy(weatherCity = "")
-                settingsState = updated
-                prefs.saveSettings(updated)
-                weatherRefreshKey++
-            } else if (!shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) {
-                NotificationStore.openAppDetailsSettings(this)
-            }
-        }
+    companion object {
+        private const val REQUEST_CODE_LOCATION = 401
+    }
 
     private val roleRequestLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -3368,10 +3765,7 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 else -> {
-                    appsState = repository.loadLaunchableApps(
-                        pinnedPackages = pinnedState,
-                        focusMode = settingsState.focusMode
-                    )
+                    reloadAppsList()
                 }
             }
         }
@@ -3390,11 +3784,10 @@ class MainActivity : FragmentActivity() {
         pinnedState = prefs.loadPinnedPackages()
         recentPackagesState = prefs.loadRecentPackages()
         weatherState = prefs.loadCachedWeather()
+        webShortcutsState = prefs.loadWebShortcuts()
         refreshPermissionStates()
-        appsState = repository.loadLaunchableApps(
-            pinnedPackages = pinnedState,
-            focusMode = settingsState.focusMode
-        )
+        reloadAppsList()
+        handleIncomingShortcutIntent(intent)
 
         if (settingsState.dockPackages.isEmpty() && settingsState.dockCount > 0 && appsState.isNotEmpty()) {
             val initialDock = (appsState.filter { it.isPinned } + appsState)
@@ -3427,7 +3820,7 @@ class MainActivity : FragmentActivity() {
             addAction(Intent.ACTION_USER_PRESENT)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(systemReceiver, pkgFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(systemReceiver, pkgFilter, Context.RECEIVER_EXPORTED)
             registerReceiver(systemReceiver, screenFilter, Context.RECEIVER_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
@@ -3543,8 +3936,10 @@ class MainActivity : FragmentActivity() {
                     apps = appsState,
                     pinnedPackages = pinnedState,
                     dockApps = dockApps,
+                    webShortcuts = webShortcutsState,
                     notificationPermissionGranted = notificationAccessGranted,
                     locationPermissionGranted = locationPermissionGranted,
+                    locationPermissionHint = locationPermissionHint,
                     isDefaultLauncher = isDefaultHomeGranted,
                     biometricAvailable = biometricAvailable,
                     initialPage = settingsPageState ?: "main",
@@ -3553,20 +3948,14 @@ class MainActivity : FragmentActivity() {
                         settingsState = next
                         prefs.saveSettings(next)
                         if (focusChanged) {
-                            appsState = repository.loadLaunchableApps(
-                                pinnedPackages = pinnedState,
-                                focusMode = next.focusMode
-                            )
+                            reloadAppsList()
                         }
                     },
                     onTogglePinned = { pkg ->
                         val updated = if (pinnedState.contains(pkg)) pinnedState - pkg else pinnedState + pkg
                         pinnedState = updated
                         prefs.savePinnedPackages(updated)
-                        appsState = repository.loadLaunchableApps(
-                            pinnedPackages = updated,
-                            focusMode = settingsState.focusMode
-                        )
+                        reloadAppsList()
                     },
                     onSwapDockSlot = { slotIndex, newPkg ->
                         val limit = if (settingsState.dockCount <= 0) 4 else settingsState.dockCount
@@ -3589,14 +3978,7 @@ class MainActivity : FragmentActivity() {
                         settingsPageState = null
                     },
                     onRequestWeatherGps = {
-                        if (weatherRepository.hasLocationPermission()) {
-                            val updated = settingsState.copy(weatherCity = "")
-                            settingsState = updated
-                            prefs.saveSettings(updated)
-                            weatherRefreshKey++
-                        } else {
-                            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                        }
+                        requestWeatherLocationSafely()
                     },
                     onRequestNotificationAccess = {
                         NotificationStore.openPermissionSettings(this@MainActivity)
@@ -3609,6 +3991,23 @@ class MainActivity : FragmentActivity() {
                     },
                     onOpenSecuritySettings = {
                         openSettingsIntent(Settings.ACTION_SECURITY_SETTINGS)
+                    },
+                    onAddWebShortcut = { label, url ->
+                        val cleanUrl = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://\$url"
+                        val idKey = "webapp:\${System.currentTimeMillis()}"
+                        prefs.saveWebShortcut(SavedWebShortcut(idKey = idKey, label = label, launchUri = cleanUrl))
+                        webShortcutsState = prefs.loadWebShortcuts()
+                        reloadAppsList()
+                    },
+                    onRemoveWebShortcut = { idKey ->
+                        prefs.removeWebShortcut(idKey)
+                        webShortcutsState = prefs.loadWebShortcuts()
+                        if (pinnedState.contains(idKey)) {
+                            val updatedPinned = pinnedState - idKey
+                            pinnedState = updatedPinned
+                            prefs.savePinnedPackages(updatedPinned)
+                        }
+                        reloadAppsList()
                     },
                     onTestLock = {
                         settingsPageState = null
@@ -3670,7 +4069,11 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val isHomeGesture = intent.hasCategory(Intent.CATEGORY_HOME) || intent.action == Intent.ACTION_MAIN
+        if (handleIncomingShortcutIntent(intent)) {
+            return
+        }
+        val isHomeGesture =
+            intent.hasCategory(Intent.CATEGORY_HOME) || intent.hasCategory(Intent.CATEGORY_LAUNCHER)
         if (isHomeGesture) {
             settingsPageState = null
             drawerOpenState = false
@@ -3689,12 +4092,117 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         val prevLocation = locationPermissionGranted
         refreshPermissionStates()
+        reloadAppsList()
         if (notificationAccessGranted) {
             NotificationStore.requestRebind(this)
         }
         if (!prevLocation && locationPermissionGranted) {
+            locationPermissionHint = null
             weatherRefreshKey++
         }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_CODE_LOCATION) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            locationPermissionGranted = granted || weatherRepository.hasLocationPermission()
+            if (locationPermissionGranted) {
+                locationPermissionHint = null
+                val updated = settingsState.copy(weatherCity = "")
+                settingsState = updated
+                prefs.saveSettings(updated)
+                weatherRefreshKey++
+            } else {
+                locationPermissionHint = "Android bloqueó el permiso de ubicación para Senda. Tocá abajo para activarlo en Ajustes."
+            }
+        }
+    }
+
+    private fun requestWeatherLocationSafely() {
+        if (weatherRepository.hasLocationPermission()) {
+            locationPermissionGranted = true
+            locationPermissionHint = null
+            val updated = settingsState.copy(weatherCity = "")
+            settingsState = updated
+            prefs.saveSettings(updated)
+            weatherRefreshKey++
+            return
+        }
+        try {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION),
+                REQUEST_CODE_LOCATION
+            )
+        } catch (_: Exception) {
+            locationPermissionHint = "No se pudo abrir el diálogo del sistema. Activá Ubicación desde Ajustes."
+        }
+    }
+
+    private fun reloadAppsList() {
+        webShortcutsState = prefs.loadWebShortcuts()
+        appsState = repository.loadLaunchableApps(
+            pinnedPackages = pinnedState,
+            focusMode = settingsState.focusMode,
+            savedWebShortcuts = webShortcutsState
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleIncomingShortcutIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
+        if (intent.action == "android.content.pm.action.CONFIRM_PIN_SHORTCUT") {
+            try {
+                val launcherApps = getSystemService(LauncherApps::class.java)
+                val request = launcherApps?.getPinItemRequest(intent)
+                if (request != null && request.isValid &&
+                    request.requestType == LauncherApps.PinItemRequest.REQUEST_TYPE_SHORTCUT
+                ) {
+                    val sc = request.shortcutInfo
+                    request.accept()
+                    if (sc != null) {
+                        val idKey = "shortcut:\${sc.\`package\`}:\${sc.id}"
+                        val label = (sc.shortLabel ?: sc.longLabel ?: sc.\`package\`).toString().trim()
+                        if (label.isNotEmpty()) {
+                            prefs.saveWebShortcut(
+                                SavedWebShortcut(
+                                    idKey = idKey,
+                                    label = label,
+                                    shortcutPackage = sc.\`package\`,
+                                    shortcutId = sc.id
+                                )
+                            )
+                            reloadAppsList()
+                        }
+                    }
+                    return true
+                }
+            } catch (_: Exception) {
+            }
+        } else if (intent.action == "com.android.launcher.action.INSTALL_SHORTCUT") {
+            try {
+                val label = intent.getStringExtra(Intent.EXTRA_SHORTCUT_NAME)?.trim().orEmpty()
+                val scIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT, Intent::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT)
+                }
+                if (label.isNotEmpty() && scIntent != null) {
+                    val uri = scIntent.toUri(Intent.URI_INTENT_SCHEME)
+                    val idKey = "webapp:\${label.lowercase()}_\${uri.hashCode()}"
+                    prefs.saveWebShortcut(SavedWebShortcut(idKey = idKey, label = label, launchUri = uri))
+                    reloadAppsList()
+                    return true
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return false
     }
 
     private fun triggerFingerprintIfReady() {
@@ -3952,6 +4460,7 @@ android.nonTransitiveRClass=true
 
   const proguardRules = `# Mantiene las clases del modelo y launcher intactas tras la minificación R8
 -keep class ${pkgId}.** { *; }
+-keep class androidx.activity.result.** { *; }
 `;
 
   const githubWorkflowYml = `name: Compilar ${displayTitle} APK

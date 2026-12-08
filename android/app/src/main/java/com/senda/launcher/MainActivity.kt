@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +24,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.runtime.*
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.senda.launcher.data.AppRepository
@@ -31,6 +33,7 @@ import com.senda.launcher.data.WeatherRepository
 import com.senda.launcher.model.AppNotificationItem
 import com.senda.launcher.model.InstalledApp
 import com.senda.launcher.model.LauncherSettings
+import com.senda.launcher.model.SavedWebShortcut
 import com.senda.launcher.model.WeatherInfo
 import com.senda.launcher.model.WeatherSourceMode
 import com.senda.launcher.service.NotificationStore
@@ -64,19 +67,12 @@ class MainActivity : FragmentActivity() {
     private var homeResetSignal by mutableIntStateOf(0)
     private var isLockedState by mutableStateOf(false)
     private var lockErrorHint by mutableStateOf<String?>(null)
+    private var locationPermissionHint by mutableStateOf<String?>(null)
+    private var webShortcutsState by mutableStateOf<List<SavedWebShortcut>>(emptyList())
 
-    private val locationPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            locationPermissionGranted = granted
-            if (granted) {
-                val updated = settingsState.copy(weatherCity = "")
-                settingsState = updated
-                prefs.saveSettings(updated)
-                weatherRefreshKey++
-            } else if (!shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) {
-                NotificationStore.openAppDetailsSettings(this)
-            }
-        }
+    companion object {
+        private const val REQUEST_CODE_LOCATION = 401
+    }
 
     private val roleRequestLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -117,10 +113,7 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 else -> {
-                    appsState = repository.loadLaunchableApps(
-                        pinnedPackages = pinnedState,
-                        focusMode = settingsState.focusMode
-                    )
+                    reloadAppsList()
                 }
             }
         }
@@ -139,11 +132,10 @@ class MainActivity : FragmentActivity() {
         pinnedState = prefs.loadPinnedPackages()
         recentPackagesState = prefs.loadRecentPackages()
         weatherState = prefs.loadCachedWeather()
+        webShortcutsState = prefs.loadWebShortcuts()
         refreshPermissionStates()
-        appsState = repository.loadLaunchableApps(
-            pinnedPackages = pinnedState,
-            focusMode = settingsState.focusMode
-        )
+        reloadAppsList()
+        handleIncomingShortcutIntent(intent)
 
         if (settingsState.dockPackages.isEmpty() && settingsState.dockCount > 0 && appsState.isNotEmpty()) {
             val initialDock = (appsState.filter { it.isPinned } + appsState)
@@ -176,7 +168,7 @@ class MainActivity : FragmentActivity() {
             addAction(Intent.ACTION_USER_PRESENT)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(systemReceiver, pkgFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(systemReceiver, pkgFilter, Context.RECEIVER_EXPORTED)
             registerReceiver(systemReceiver, screenFilter, Context.RECEIVER_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
@@ -292,8 +284,10 @@ class MainActivity : FragmentActivity() {
                     apps = appsState,
                     pinnedPackages = pinnedState,
                     dockApps = dockApps,
+                    webShortcuts = webShortcutsState,
                     notificationPermissionGranted = notificationAccessGranted,
                     locationPermissionGranted = locationPermissionGranted,
+                    locationPermissionHint = locationPermissionHint,
                     isDefaultLauncher = isDefaultHomeGranted,
                     biometricAvailable = biometricAvailable,
                     initialPage = settingsPageState ?: "main",
@@ -302,20 +296,14 @@ class MainActivity : FragmentActivity() {
                         settingsState = next
                         prefs.saveSettings(next)
                         if (focusChanged) {
-                            appsState = repository.loadLaunchableApps(
-                                pinnedPackages = pinnedState,
-                                focusMode = next.focusMode
-                            )
+                            reloadAppsList()
                         }
                     },
                     onTogglePinned = { pkg ->
                         val updated = if (pinnedState.contains(pkg)) pinnedState - pkg else pinnedState + pkg
                         pinnedState = updated
                         prefs.savePinnedPackages(updated)
-                        appsState = repository.loadLaunchableApps(
-                            pinnedPackages = updated,
-                            focusMode = settingsState.focusMode
-                        )
+                        reloadAppsList()
                     },
                     onSwapDockSlot = { slotIndex, newPkg ->
                         val limit = if (settingsState.dockCount <= 0) 4 else settingsState.dockCount
@@ -338,14 +326,7 @@ class MainActivity : FragmentActivity() {
                         settingsPageState = null
                     },
                     onRequestWeatherGps = {
-                        if (weatherRepository.hasLocationPermission()) {
-                            val updated = settingsState.copy(weatherCity = "")
-                            settingsState = updated
-                            prefs.saveSettings(updated)
-                            weatherRefreshKey++
-                        } else {
-                            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                        }
+                        requestWeatherLocationSafely()
                     },
                     onRequestNotificationAccess = {
                         NotificationStore.openPermissionSettings(this@MainActivity)
@@ -358,6 +339,23 @@ class MainActivity : FragmentActivity() {
                     },
                     onOpenSecuritySettings = {
                         openSettingsIntent(Settings.ACTION_SECURITY_SETTINGS)
+                    },
+                    onAddWebShortcut = { label, url ->
+                        val cleanUrl = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
+                        val idKey = "webapp:${System.currentTimeMillis()}"
+                        prefs.saveWebShortcut(SavedWebShortcut(idKey = idKey, label = label, launchUri = cleanUrl))
+                        webShortcutsState = prefs.loadWebShortcuts()
+                        reloadAppsList()
+                    },
+                    onRemoveWebShortcut = { idKey ->
+                        prefs.removeWebShortcut(idKey)
+                        webShortcutsState = prefs.loadWebShortcuts()
+                        if (pinnedState.contains(idKey)) {
+                            val updatedPinned = pinnedState - idKey
+                            pinnedState = updatedPinned
+                            prefs.savePinnedPackages(updatedPinned)
+                        }
+                        reloadAppsList()
                     },
                     onTestLock = {
                         settingsPageState = null
@@ -419,7 +417,11 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val isHomeGesture = intent.hasCategory(Intent.CATEGORY_HOME) || intent.action == Intent.ACTION_MAIN
+        if (handleIncomingShortcutIntent(intent)) {
+            return
+        }
+        val isHomeGesture =
+            intent.hasCategory(Intent.CATEGORY_HOME) || intent.hasCategory(Intent.CATEGORY_LAUNCHER)
         if (isHomeGesture) {
             settingsPageState = null
             drawerOpenState = false
@@ -438,12 +440,117 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         val prevLocation = locationPermissionGranted
         refreshPermissionStates()
+        reloadAppsList()
         if (notificationAccessGranted) {
             NotificationStore.requestRebind(this)
         }
         if (!prevLocation && locationPermissionGranted) {
+            locationPermissionHint = null
             weatherRefreshKey++
         }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_CODE_LOCATION) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            locationPermissionGranted = granted || weatherRepository.hasLocationPermission()
+            if (locationPermissionGranted) {
+                locationPermissionHint = null
+                val updated = settingsState.copy(weatherCity = "")
+                settingsState = updated
+                prefs.saveSettings(updated)
+                weatherRefreshKey++
+            } else {
+                locationPermissionHint = "Android bloqueó el permiso de ubicación para Senda. Tocá abajo para activarlo en Ajustes."
+            }
+        }
+    }
+
+    private fun requestWeatherLocationSafely() {
+        if (weatherRepository.hasLocationPermission()) {
+            locationPermissionGranted = true
+            locationPermissionHint = null
+            val updated = settingsState.copy(weatherCity = "")
+            settingsState = updated
+            prefs.saveSettings(updated)
+            weatherRefreshKey++
+            return
+        }
+        try {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION),
+                REQUEST_CODE_LOCATION
+            )
+        } catch (_: Exception) {
+            locationPermissionHint = "No se pudo abrir el diálogo del sistema. Activá Ubicación desde Ajustes."
+        }
+    }
+
+    private fun reloadAppsList() {
+        webShortcutsState = prefs.loadWebShortcuts()
+        appsState = repository.loadLaunchableApps(
+            pinnedPackages = pinnedState,
+            focusMode = settingsState.focusMode,
+            savedWebShortcuts = webShortcutsState
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleIncomingShortcutIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
+        if (intent.action == "android.content.pm.action.CONFIRM_PIN_SHORTCUT") {
+            try {
+                val launcherApps = getSystemService(LauncherApps::class.java)
+                val request = launcherApps?.getPinItemRequest(intent)
+                if (request != null && request.isValid &&
+                    request.requestType == LauncherApps.PinItemRequest.REQUEST_TYPE_SHORTCUT
+                ) {
+                    val sc = request.shortcutInfo
+                    request.accept()
+                    if (sc != null) {
+                        val idKey = "shortcut:${sc.`package`}:${sc.id}"
+                        val label = (sc.shortLabel ?: sc.longLabel ?: sc.`package`).toString().trim()
+                        if (label.isNotEmpty()) {
+                            prefs.saveWebShortcut(
+                                SavedWebShortcut(
+                                    idKey = idKey,
+                                    label = label,
+                                    shortcutPackage = sc.`package`,
+                                    shortcutId = sc.id
+                                )
+                            )
+                            reloadAppsList()
+                        }
+                    }
+                    return true
+                }
+            } catch (_: Exception) {
+            }
+        } else if (intent.action == "com.android.launcher.action.INSTALL_SHORTCUT") {
+            try {
+                val label = intent.getStringExtra(Intent.EXTRA_SHORTCUT_NAME)?.trim().orEmpty()
+                val scIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT, Intent::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT)
+                }
+                if (label.isNotEmpty() && scIntent != null) {
+                    val uri = scIntent.toUri(Intent.URI_INTENT_SCHEME)
+                    val idKey = "webapp:${label.lowercase()}_${uri.hashCode()}"
+                    prefs.saveWebShortcut(SavedWebShortcut(idKey = idKey, label = label, launchUri = uri))
+                    reloadAppsList()
+                    return true
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return false
     }
 
     private fun triggerFingerprintIfReady() {
