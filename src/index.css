@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Lora", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+  }
+}
+
+/* Subtle matte e-ink paper texture */
+.eink-paper {
+  background-image: radial-gradient(rgba(30, 28, 22, 0.04) 1px, transparent 0);
+  background-size: 4px 4px;
+}
+
+/* Subtle custom scrollbar for the phone simulator and code pane */
+.kanso-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.kanso-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.kanso-scroll::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.25);
+  border-radius: 9999px;
+}
+
+.kanso-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(113, 113, 122, 0.45);
+}

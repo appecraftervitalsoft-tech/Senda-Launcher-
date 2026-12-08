@@ -1,0 +1,6 @@
+{
+  "name": "Kanso Launcher",
+  "description": "Launcher minimalista y ligero para Android con organización automática por categorías y exportador de código Kotlin/Jetpack Compose.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,4190 @@
+import type { LauncherApp, LauncherConfig } from '../types/launcher';
+
+export interface AndroidProjectFile {
+  path: string;
+  title: string;
+  language: 'kotlin' | 'xml' | 'gradle' | 'markdown' | 'yaml' | 'properties';
+  description: string;
+  content: string;
+}
+
+export function generateAndroidProjectFiles(
+  config: LauncherConfig,
+  apps: LauncherApp[]
+): AndroidProjectFile[] {
+  const pinnedPackages = apps
+    .filter((a) => a.pinned)
+    .map((a) => `"${a.packageName}"`)
+    .join(',\n            ');
+
+  const dockPackages = (config.dockPackageNames || [])
+    .map((p) => `"${p}"`)
+    .join(', ');
+
+  const manualOverrides = apps
+    .filter((a) => a.category !== a.autoCategory)
+    .map((a) => `"${a.packageName}" to AppCategory.${toKotlinEnum(a.category)}`)
+    .join(',\n        ');
+
+  const kotlinThemeEnum =
+    config.theme === 'paper'
+      ? 'LauncherThemeMode.CLARO'
+      : config.theme === 'slate'
+      ? 'LauncherThemeMode.PIZARRA'
+      : config.theme === 'ereader'
+      ? 'LauncherThemeMode.EREADER'
+      : 'LauncherThemeMode.AMOLED';
+
+  const kotlinFontEnum =
+    config.fontScale === 'small'
+      ? 'FontScaleMode.CHICA'
+      : config.fontScale === 'medium'
+      ? 'FontScaleMode.NORMAL'
+      : config.fontScale === 'xlarge'
+      ? 'FontScaleMode.EXTRA'
+      : 'FontScaleMode.GRANDE';
+
+  const kotlinIconEnum =
+    config.iconStyle === 'text-only'
+      ? 'IconStyleMode.SOLO_TEXTO'
+      : config.iconStyle === 'original'
+      ? 'IconStyleMode.ORIGINAL'
+      : 'IconStyleMode.ADAPTADO';
+
+  const kotlinWeatherSourceEnum =
+    config.weatherSource === 'icon'
+      ? 'WeatherSourceMode.DWD_ICON'
+      : config.weatherSource === 'ecmwf'
+      ? 'WeatherSourceMode.ECMWF'
+      : config.weatherSource === 'gfs'
+      ? 'WeatherSourceMode.NOAA_GFS'
+      : config.weatherSource === 'metno'
+      ? 'WeatherSourceMode.MET_NO'
+      : 'WeatherSourceMode.AUTO';
+
+  const kotlinClockEnum =
+    config.clockScale === 'small'
+      ? 'ClockScaleMode.CHICO'
+      : config.clockScale === 'large'
+      ? 'ClockScaleMode.GRANDE'
+      : config.clockScale === 'xlarge'
+      ? 'ClockScaleMode.EXTRA'
+      : 'ClockScaleMode.MEDIANO';
+
+  const warmthAlpha = ((config.readingWarmth / 100) * 0.24).toFixed(2);
+  const safeLockMessage = config.lockMessage.replace(/"/g, '\\"');
+  const safeWeatherCity = (config.weatherCity || '').replace(/"/g, '\\"');
+  const safeWeatherAppPkg = (config.weatherAppPackage || 'de.wetteronline.wetterapp').replace(/"/g, '\\"');
+  const safeTitleKt = (config.launcherName.trim() || 'Senda Launcher').replace(/"/g, '\\"');
+
+  const displayTitle = config.launcherName.trim() || 'Senda Launcher';
+  const safeXmlTitle = displayTitle.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const slugBase =
+    displayTitle
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\blauncher\b/g, '')
+      .replace(/[^a-z0-9]/g, '') || 'senda';
+  const pkgId = `com.${slugBase}.launcher`;
+  const pkgPath = `com/${slugBase}/launcher`;
+  const pascalName =
+    displayTitle
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '') || 'SendaLauncher';
+
+  const manifestXml = `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Necesario en Android 11+ para listar e indexar las apps instaladas -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Clima minimalista en pantalla -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Desbloqueo por huella -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="${safeXmlTitle}"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:clearTaskOnLaunch="true"
+            android:stateNotNeeded="true"
+            android:windowSoftInputMode="adjustResize">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".service.SendaNotificationListener"
+            android:exported="true"
+            android:label="${safeXmlTitle} Notificaciones"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>
+`;
+
+  const colorsXml = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#111113</color>
+</resources>
+`;
+
+  const iconForegroundXml = `<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4F4F0"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,74 C34,58 50,58 54,54 C58,50 74,50 74,34" />
+    <path
+        android:fillColor="#F4F4F0"
+        android:pathData="M74,28 A6,6 0 1,1 73.99,28 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#8E8E93"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M34,36 L48,36 M60,72 L74,72" />
+</vector>
+`;
+
+  const adaptiveIconXml = `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+`;
+
+  const gradleFile = `plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "${pkgId}"
+    compileSdk = 35
+
+    defaultConfig {
+        val ciRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        applicationId = "${pkgId}"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 10 + ciRun
+        versionName = "1.0.\$ciRun"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
+
+dependencies {
+    val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
+    implementation(composeBom)
+    implementation("androidx.activity:activity-compose:1.9.2")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
+    implementation("androidx.biometric:biometric:1.1.0")
+}
+`;
+
+  const appInfoKt = `package ${pkgId}.model
+
+import android.app.PendingIntent
+
+enum class AppCategory(val labelEs: String) {
+    COMUNICACION("Comunicación"),
+    PRODUCTIVIDAD("Productividad"),
+    FINANZAS("Finanzas"),
+    MULTIMEDIA("Multimedia"),
+    VIAJES("Viajes"),
+    SALUD("Salud"),
+    SOCIAL("Social"),
+    COMPRAS("Compras"),
+    UTILIDADES("Utilidades"),
+    JUEGOS("Juegos"),
+    SISTEMA("Sistema")
+}
+
+enum class LauncherThemeMode(val labelEs: String) {
+    AMOLED("Oscuro"),
+    CLARO("Claro"),
+    PIZARRA("Pizarra"),
+    EREADER("E-Reader")
+}
+
+enum class FontScaleMode(val labelEs: String, val itemSp: Int, val categorySp: Int) {
+    CHICA("Chica", 13, 15),
+    NORMAL("Normal", 17, 19),
+    GRANDE("Grande", 22, 25),
+    EXTRA("Extra", 28, 32)
+}
+
+enum class ClockScaleMode(val labelEs: String, val homeSp: Int, val lockSp: Int) {
+    CHICO("Chico", 32, 46),
+    MEDIANO("Mediano", 44, 60),
+    GRANDE("Grande", 58, 76),
+    EXTRA("Giga", 72, 92)
+}
+
+enum class IconStyleMode(val labelEs: String) {
+    ADAPTADO("Adaptados"),
+    SOLO_TEXTO("Solo texto"),
+    ORIGINAL("Originales")
+}
+
+enum class WeatherSourceMode(val labelEs: String, val apiModel: String?) {
+    AUTO("Automático", null),
+    DWD_ICON("DWD ICON", "icon_seamless"),
+    ECMWF("ECMWF", "ecmwf_ifs025"),
+    NOAA_GFS("NOAA GFS", "gfs_seamless"),
+    MET_NO("MET Norway", "metno_seamless")
+}
+
+data class InstalledApp(
+    val label: String,
+    val packageName: String,
+    val category: AppCategory,
+    val matchReason: String,
+    val isPinned: Boolean = false,
+    val isHidden: Boolean = false
+)
+
+data class WeatherInfo(
+    val tempCelsius: Int,
+    val condition: String,
+    val city: String,
+    val updatedAtMillis: Long = System.currentTimeMillis()
+)
+
+data class AppNotificationItem(
+    val key: String,
+    val packageName: String,
+    val appLabel: String,
+    val title: String,
+    val text: String,
+    val postTime: Long,
+    val contentIntent: PendingIntent?
+)
+
+data class LauncherSettings(
+    val theme: LauncherThemeMode = ${kotlinThemeEnum},
+    val fontScale: FontScaleMode = ${kotlinFontEnum},
+    val clockScale: ClockScaleMode = ${kotlinClockEnum},
+    val iconStyle: IconStyleMode = ${kotlinIconEnum},
+    val dockCount: Int = ${config.dockCount},
+    val dockPackages: List<String> = listOf(${dockPackages}),
+    val showRecents: Boolean = ${config.showRecents},
+    val showNotificationsPanel: Boolean = ${config.showNotificationsPanel},
+    val focusMode: Boolean = ${config.focusMode},
+    val lockScreenEnabled: Boolean = ${config.lockScreenEnabled},
+    val fingerprintUnlock: Boolean = ${config.fingerprintUnlock},
+    val showWeather: Boolean = ${config.showWeather},
+    val weatherCity: String = "${safeWeatherCity}",
+    val weatherFahrenheit: Boolean = ${config.weatherUnit === 'F'},
+    val weatherSource: WeatherSourceMode = ${kotlinWeatherSourceEnum},
+    val weatherAppPackage: String = "${safeWeatherAppPkg}"
+)
+`;
+
+  const categorizerKt = `package ${pkgId}.classifier
+
+import android.content.pm.ApplicationInfo
+import android.os.Build
+import ${pkgId}.model.AppCategory
+
+object AutoCategorizer {
+
+    private val manualOverrides: Map<String, AppCategory> = mapOf(
+        ${manualOverrides || '// Sin sobrescrituras manuales aún'}
+    )
+
+    private val packageRules: List<Pair<List<String>, AppCategory>> = listOf(
+        listOf("com.whatsapp", "org.telegram", "org.thoughtcrime.securesms", "com.google.android.gm", "com.slack", "com.discord", "com.google.android.dialer") to AppCategory.COMUNICACION,
+        listOf("com.bbva", "com.santander", "com.mercadopago", "com.revolut", "com.paypal", "com.nu.", "com.wise") to AppCategory.FINANZAS,
+        listOf("notion.id", "com.google.android.keep", "com.google.android.calendar", "com.todoist", "md.obsidian", "com.google.android.apps.docs") to AppCategory.PRODUCTIVIDAD,
+        listOf("com.spotify", "com.google.android.youtube", "com.netflix", "au.com.shiftyjelly.pocketcasts", "com.google.android.apps.photos") to AppCategory.MULTIMEDIA,
+        listOf("com.google.android.apps.maps", "com.ubercab", "com.waze", "com.cabify", "com.airbnb") to AppCategory.VIAJES,
+        listOf("com.strava", "com.xiaomi.hm.health", "com.google.android.apps.fitness", "com.calm") to AppCategory.SALUD,
+        listOf("com.instagram", "com.twitter", "com.zhiliaoapp.musically", "com.linkedin", "com.reddit") to AppCategory.SOCIAL,
+        listOf("com.amazon.mShop", "com.mercadolibre", "com.wallapop") to AppCategory.COMPRAS,
+        listOf("com.android.settings", "com.google.android.deskclock", "com.android.vending") to AppCategory.SISTEMA
+    )
+
+    private val keywordRules: List<Pair<List<String>, AppCategory>> = listOf(
+        listOf("whatsapp", "telegram", "mail", "correo", "mensajes", "phone", "chat", "zoom") to AppCategory.COMUNICACION,
+        listOf("banco", "bank", "wallet", "billetera", "pay", "pago", "finanzas", "cripto") to AppCategory.FINANZAS,
+        listOf("nota", "note", "docs", "calendar", "todo", "tarea", "pdf", "office", "agenda") to AppCategory.PRODUCTIVIDAD,
+        listOf("music", "música", "podcast", "video", "cámara", "camera", "foto", "radio", "kindle") to AppCategory.MULTIMEDIA,
+        listOf("maps", "mapa", "uber", "bus", "metro", "flight", "vuelo", "hotel", "gps") to AppCategory.VIAJES,
+        listOf("fit", "salud", "health", "run", "gym", "sleep", "sueño", "medit") to AppCategory.SALUD,
+        listOf("social", "instagram", "tiktok", "reddit", "threads", "twitter") to AppCategory.SOCIAL,
+        listOf("shop", "tienda", "comprar", "amazon", "delivery", "pedidos") to AppCategory.COMPRAS,
+        listOf("game", "juego", "chess", "ajedrez", "puzzle", "sudoku") to AppCategory.JUEGOS
+    )
+
+    fun classify(label: String, appInfo: ApplicationInfo): Pair<AppCategory, String> {
+        val pkg = appInfo.packageName.lowercase()
+        val name = label.lowercase()
+
+        manualOverrides[appInfo.packageName]?.let {
+            return it to "Preferencia manual"
+        }
+
+        for ((prefixes, category) in packageRules) {
+            val match = prefixes.firstOrNull { pkg.startsWith(it) }
+            if (match != null) {
+                return category to "Paquete: $match"
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val apiCategory = when (appInfo.category) {
+                ApplicationInfo.CATEGORY_GAME -> AppCategory.JUEGOS
+                ApplicationInfo.CATEGORY_AUDIO,
+                ApplicationInfo.CATEGORY_VIDEO,
+                ApplicationInfo.CATEGORY_IMAGE -> AppCategory.MULTIMEDIA
+                ApplicationInfo.CATEGORY_SOCIAL -> AppCategory.SOCIAL
+                ApplicationInfo.CATEGORY_PRODUCTIVITY,
+                ApplicationInfo.CATEGORY_NEWS -> AppCategory.PRODUCTIVIDAD
+                ApplicationInfo.CATEGORY_MAPS -> AppCategory.VIAJES
+                else -> null
+            }
+            if (apiCategory != null) {
+                return apiCategory to "Android API"
+            }
+        }
+
+        for ((keywords, category) in keywordRules) {
+            val kw = keywords.firstOrNull { name.contains(it) || pkg.contains(it) }
+            if (kw != null) {
+                return category to "Palabra clave: $kw"
+            }
+        }
+
+        return AppCategory.UTILIDADES to "General"
+    }
+}
+`;
+
+  const notificationStoreKt = `package ${pkgId}.service
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import ${pkgId}.model.AppNotificationItem
+import ${pkgId}.model.WeatherInfo
+import java.lang.ref.WeakReference
+
+object NotificationStore {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var serviceRef: WeakReference<SendaNotificationListener>? = null
+
+    var notifications by mutableStateOf<List<AppNotificationItem>>(emptyList())
+        private set
+
+    var weatherFromAppNotification by mutableStateOf<WeatherInfo?>(null)
+        private set
+
+    fun attachService(service: SendaNotificationListener) {
+        serviceRef = WeakReference(service)
+    }
+
+    fun detachService() {
+        serviceRef = null
+    }
+
+    fun update(items: List<AppNotificationItem>, weatherInfo: WeatherInfo?) {
+        mainHandler.post {
+            notifications = items
+            weatherFromAppNotification = weatherInfo
+        }
+    }
+
+    fun dismiss(key: String) {
+        try {
+            serviceRef?.get()?.cancelNotification(key)
+        } catch (_: Exception) {
+        }
+        mainHandler.post {
+            notifications = notifications.filterNot { it.key == key }
+        }
+    }
+
+    fun clearDismissible() {
+        val keys = notifications.map { it.key }
+        keys.forEach { key ->
+            try {
+                serviceRef?.get()?.cancelNotification(key)
+            } catch (_: Exception) {
+            }
+        }
+        mainHandler.post {
+            notifications = emptyList()
+        }
+    }
+
+    fun refreshFromListener() {
+        try {
+            serviceRef?.get()?.refreshActive()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun requestRebind(context: Context) {
+        try {
+            if (serviceRef?.get() == null) {
+                val cn = ComponentName(context, SendaNotificationListener::class.java)
+                NotificationListenerService.requestRebind(cn)
+            } else {
+                refreshFromListener()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun isPermissionGranted(context: Context): Boolean {
+        return try {
+            val flat = Settings.Secure.getString(
+                context.contentResolver,
+                "enabled_notification_listeners"
+            ) ?: return false
+            val cn = ComponentName(context, SendaNotificationListener::class.java).flattenToString()
+            val shortCn = ComponentName(context, SendaNotificationListener::class.java).flattenToShortString()
+            flat.split(":").any {
+                it.equals(cn, ignoreCase = true) ||
+                    it.equals(shortCn, ignoreCase = true) ||
+                    it.contains(context.packageName)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun openPermissionSettings(context: Context) {
+        try {
+            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            openAppDetailsSettings(context)
+        }
+    }
+
+    fun openAppDetailsSettings(context: Context) {
+        try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+}
+`;
+
+  const notificationListenerKt = `package ${pkgId}.service
+
+import android.app.Notification
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import ${pkgId}.data.LauncherPrefs
+import ${pkgId}.model.AppNotificationItem
+import ${pkgId}.model.WeatherInfo
+
+class SendaNotificationListener : NotificationListenerService() {
+
+    private val tempRegex = Regex("""(-?\\d{1,2})\\s*°""")
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        NotificationStore.attachService(this)
+        refreshActive()
+    }
+
+    override fun onListenerDisconnected() {
+        NotificationStore.detachService()
+        super.onListenerDisconnected()
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        refreshActive()
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        refreshActive()
+    }
+
+    fun refreshActive() {
+        try {
+            val active = activeNotifications ?: emptyArray()
+            val pm = packageManager
+            val prefs = LauncherPrefs(this)
+            val settings = prefs.loadSettings()
+            val preferredWeatherPkg = settings.weatherAppPackage.trim()
+
+            var extractedWeather: WeatherInfo? = null
+            val list = mutableListOf<AppNotificationItem>()
+
+            for (sbn in active) {
+                val pkg = sbn.packageName ?: continue
+                if (pkg == packageName) continue
+
+                val notif = sbn.notification ?: continue
+                val extras = notif.extras
+                val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+                val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+                val subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+
+                val isWeatherApp = (preferredWeatherPkg.isNotEmpty() && pkg == preferredWeatherPkg) ||
+                    pkg.startsWith("de.wetteronline.wetterapp")
+                if (isWeatherApp && extractedWeather == null) {
+                    val combined = "\$title \$text \$subText"
+                    val match = tempRegex.find(combined)
+                    if (match != null) {
+                        val tempVal = match.groupValues[1].toIntOrNull()
+                        if (tempVal != null) {
+                            val cleanedCond = text
+                                .replace(tempRegex, "")
+                                .replace("C", "")
+                                .trim(' ', '·', '-', '|', ',')
+                                .ifEmpty { "Tiempo & Radar" }
+                            val cityLabel = subText.ifEmpty {
+                                title.replace(tempRegex, "").trim(' ', '·', '-', '|', ',').ifEmpty { "Tiempo & Radar" }
+                            }
+                            extractedWeather = WeatherInfo(
+                                tempCelsius = tempVal,
+                                condition = cleanedCond,
+                                city = cityLabel,
+                                updatedAtMillis = System.currentTimeMillis()
+                            )
+                        }
+                    }
+                }
+
+                if (sbn.isOngoing) continue
+                if ((notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0) continue
+                if (title.isEmpty() && text.isEmpty()) continue
+
+                val appLabel = try {
+                    val info = pm.getApplicationInfo(pkg, 0)
+                    pm.getApplicationLabel(info).toString()
+                } catch (_: Exception) {
+                    pkg.substringAfterLast('.')
+                }
+
+                list.add(
+                    AppNotificationItem(
+                        key = sbn.key,
+                        packageName = pkg,
+                        appLabel = appLabel,
+                        title = title.ifEmpty { appLabel },
+                        text = text,
+                        postTime = sbn.postTime,
+                        contentIntent = notif.contentIntent
+                    )
+                )
+            }
+
+            val sorted = list
+                .sortedByDescending { it.postTime }
+                .distinctBy { "\${it.packageName}_\${it.title}_\${it.text}" }
+                .take(12)
+
+            NotificationStore.update(sorted, extractedWeather)
+        } catch (_: Exception) {
+        }
+    }
+}
+`;
+
+  const prefsKt = `package ${pkgId}.data
+
+import android.content.Context
+import ${pkgId}.model.ClockScaleMode
+import ${pkgId}.model.FontScaleMode
+import ${pkgId}.model.IconStyleMode
+import ${pkgId}.model.LauncherSettings
+import ${pkgId}.model.LauncherThemeMode
+import ${pkgId}.model.WeatherInfo
+import ${pkgId}.model.WeatherSourceMode
+
+class LauncherPrefs(context: Context) {
+
+    private val prefs = context.getSharedPreferences("${slugBase}_launcher_prefs", Context.MODE_PRIVATE)
+
+    fun loadSettings(): LauncherSettings {
+        val defaults = LauncherSettings()
+        val themeName = prefs.getString("theme", defaults.theme.name) ?: defaults.theme.name
+        val fontName = prefs.getString("font_scale", defaults.fontScale.name) ?: defaults.fontScale.name
+        val clockName = prefs.getString("clock_scale", defaults.clockScale.name) ?: defaults.clockScale.name
+        val iconName = prefs.getString("icon_style", defaults.iconStyle.name) ?: defaults.iconStyle.name
+        val sourceName = prefs.getString("weather_source", defaults.weatherSource.name) ?: defaults.weatherSource.name
+
+        val theme = LauncherThemeMode.entries.firstOrNull { it.name == themeName } ?: defaults.theme
+        val fontScale = FontScaleMode.entries.firstOrNull { it.name == fontName } ?: defaults.fontScale
+        val clockScale = ClockScaleMode.entries.firstOrNull { it.name == clockName } ?: defaults.clockScale
+        val iconStyle = IconStyleMode.entries.firstOrNull { it.name == iconName } ?: defaults.iconStyle
+        val weatherSource = WeatherSourceMode.entries.firstOrNull { it.name == sourceName } ?: defaults.weatherSource
+
+        val dockRaw = prefs.getString("dock_packages", null)
+        val dockList = if (dockRaw == null) {
+            defaults.dockPackages
+        } else {
+            dockRaw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+        }
+
+        return LauncherSettings(
+            theme = theme,
+            fontScale = fontScale,
+            clockScale = clockScale,
+            iconStyle = iconStyle,
+            dockCount = prefs.getInt("dock_count", defaults.dockCount),
+            dockPackages = dockList,
+            showRecents = prefs.getBoolean("show_recents", defaults.showRecents),
+            showNotificationsPanel = prefs.getBoolean("show_notifications_panel", defaults.showNotificationsPanel),
+            focusMode = prefs.getBoolean("focus_mode", defaults.focusMode),
+            lockScreenEnabled = prefs.getBoolean("lock_enabled", defaults.lockScreenEnabled),
+            fingerprintUnlock = prefs.getBoolean("fingerprint_unlock", defaults.fingerprintUnlock),
+            showWeather = prefs.getBoolean("show_weather", defaults.showWeather),
+            weatherCity = prefs.getString("weather_city", defaults.weatherCity) ?: defaults.weatherCity,
+            weatherFahrenheit = prefs.getBoolean("weather_fahrenheit", defaults.weatherFahrenheit),
+            weatherSource = weatherSource,
+            weatherAppPackage = prefs.getString("weather_app_package", defaults.weatherAppPackage)
+                ?: defaults.weatherAppPackage
+        )
+    }
+
+    fun saveSettings(settings: LauncherSettings) {
+        prefs.edit()
+            .putString("theme", settings.theme.name)
+            .putString("font_scale", settings.fontScale.name)
+            .putString("clock_scale", settings.clockScale.name)
+            .putString("icon_style", settings.iconStyle.name)
+            .putInt("dock_count", settings.dockCount)
+            .putString("dock_packages", settings.dockPackages.joinToString("|"))
+            .putBoolean("show_recents", settings.showRecents)
+            .putBoolean("show_notifications_panel", settings.showNotificationsPanel)
+            .putBoolean("focus_mode", settings.focusMode)
+            .putBoolean("lock_enabled", settings.lockScreenEnabled)
+            .putBoolean("fingerprint_unlock", settings.fingerprintUnlock)
+            .putBoolean("show_weather", settings.showWeather)
+            .putString("weather_city", settings.weatherCity)
+            .putBoolean("weather_fahrenheit", settings.weatherFahrenheit)
+            .putString("weather_source", settings.weatherSource.name)
+            .putString("weather_app_package", settings.weatherAppPackage)
+            .apply()
+    }
+
+    fun loadPinnedPackages(): Set<String> {
+        val saved = prefs.getStringSet("pinned_packages", null)
+        return saved ?: setOf(
+            ${pinnedPackages || '"com.google.android.dialer"'}
+        )
+    }
+
+    fun savePinnedPackages(packages: Set<String>) {
+        prefs.edit().putStringSet("pinned_packages", packages).apply()
+    }
+
+    fun loadRecentPackages(): List<String> {
+        val raw = prefs.getString("recent_packages", "") ?: ""
+        return raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun recordLaunch(packageName: String): List<String> {
+        val current = loadRecentPackages().filter { it != packageName }
+        val updated = (listOf(packageName) + current).take(3)
+        prefs.edit().putString("recent_packages", updated.joinToString("|")).apply()
+        return updated
+    }
+
+    fun loadCachedWeather(): WeatherInfo? {
+        if (!prefs.contains("wx_temp")) return null
+        val condition = prefs.getString("wx_cond", null) ?: return null
+        val city = prefs.getString("wx_city", null) ?: return null
+        val ts = prefs.getLong("wx_ts", 0L)
+        return WeatherInfo(
+            tempCelsius = prefs.getInt("wx_temp", 20),
+            condition = condition,
+            city = city,
+            updatedAtMillis = ts
+        )
+    }
+
+    fun saveCachedWeather(info: WeatherInfo) {
+        prefs.edit()
+            .putInt("wx_temp", info.tempCelsius)
+            .putString("wx_cond", info.condition)
+            .putString("wx_city", info.city)
+            .putLong("wx_ts", info.updatedAtMillis)
+            .apply()
+    }
+}
+`;
+
+  const weatherRepositoryKt = `package ${pkgId}.data
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationManager
+import ${pkgId}.model.WeatherInfo
+import ${pkgId}.model.WeatherSourceMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
+import kotlin.math.roundToInt
+
+class WeatherRepository(private val context: Context) {
+
+    fun hasLocationPermission(): Boolean {
+        return context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    suspend fun fetchWeather(
+        cityQuery: String,
+        source: WeatherSourceMode = WeatherSourceMode.AUTO
+    ): WeatherInfo? = withContext(Dispatchers.IO) {
+        try {
+            val cleanCity = cityQuery.trim()
+            val (lat, lon, resolvedCity) = if (cleanCity.isNotEmpty()) {
+                geocodeCity(cleanCity) ?: return@withContext null
+            } else {
+                val loc = getLastKnownLocation() ?: return@withContext null
+                val cityName = reverseGeocodeCity(loc.latitude, loc.longitude) ?: "Tu ubicación"
+                Triple(loc.latitude, loc.longitude, cityName)
+            }
+
+            val baseUrl =
+                "https://api.open-meteo.com/v1/forecast?latitude=\$lat&longitude=\$lon&current=temperature_2m,weather_code&timezone=auto"
+            val modelSuffix = source.apiModel?.let { "&models=\$it" } ?: ""
+            val body = httpGet(baseUrl + modelSuffix) ?: httpGet(baseUrl) ?: return@withContext null
+
+            val current = JSONObject(body).getJSONObject("current")
+            val tempC = current.getDouble("temperature_2m").roundToInt()
+            val code = current.getInt("weather_code")
+
+            WeatherInfo(
+                tempCelsius = tempC,
+                condition = mapWmoCodeEs(code),
+                city = resolvedCity,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun geocodeCity(city: String): Triple<Double, Double, String>? {
+        val encoded = URLEncoder.encode(city, "UTF-8")
+        val url = "https://geocoding-api.open-meteo.com/v1/search?name=\$encoded&count=1&language=es&format=json"
+        val body = httpGet(url) ?: return null
+        val results = JSONObject(body).optJSONArray("results") ?: return null
+        if (results.length() == 0) return null
+        val first = results.getJSONObject(0)
+        return Triple(
+            first.getDouble("latitude"),
+            first.getDouble("longitude"),
+            first.optString("name", city)
+        )
+    }
+
+    private fun getLastKnownLocation(): Location? {
+        if (!hasLocationPermission()) return null
+        return try {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            val providers = lm.getProviders(true)
+            var best: Location? = null
+            for (provider in providers) {
+                @Suppress("MissingPermission")
+                val loc = lm.getLastKnownLocation(provider) ?: continue
+                if (best == null || loc.accuracy < best.accuracy) {
+                    best = loc
+                }
+            }
+            best
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun reverseGeocodeCity(lat: Double, lon: Double): String? {
+        return try {
+            val geocoder = Geocoder(context, Locale("es"))
+            val list = geocoder.getFromLocation(lat, lon, 1)
+            val addr = list?.firstOrNull()
+            addr?.locality ?: addr?.subAdminArea ?: addr?.adminArea
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun httpGet(urlString: String): String? {
+        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6000
+            readTimeout = 6000
+            requestMethod = "GET"
+        }
+        return try {
+            if (conn.responseCode in 200..299) {
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } else {
+                null
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun mapWmoCodeEs(code: Int): String = when {
+        code == 0 -> "Despejado"
+        code <= 2 -> "Algo nublado"
+        code == 3 -> "Nublado"
+        code == 45 || code == 48 -> "Niebla"
+        code in 51..57 -> "Llovizna"
+        code in 61..67 || code in 80..82 -> "Lluvia"
+        code in 71..77 || code == 85 || code == 86 -> "Nieve"
+        code >= 95 -> "Tormenta"
+        else -> "Templado"
+    }
+}
+`;
+
+  const repositoryKt = `package ${pkgId}.data
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import ${pkgId}.classifier.AutoCategorizer
+import ${pkgId}.model.InstalledApp
+
+class AppRepository(private val context: Context) {
+
+    private val iconCache = mutableMapOf<String, ImageBitmap?>()
+
+    fun loadLaunchableApps(
+        pinnedPackages: Set<String>,
+        focusMode: Boolean = false
+    ): List<InstalledApp> {
+        val pm = context.packageManager
+        val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+
+        val resolveInfos = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
+        val ownPackage = context.packageName
+
+        return resolveInfos
+            .asSequence()
+            .filter { it.activityInfo.packageName != ownPackage }
+            .map { info ->
+                val pkg = info.activityInfo.packageName
+                val label = info.loadLabel(pm).toString()
+                val (category, reason) = AutoCategorizer.classify(label, info.activityInfo.applicationInfo)
+                val hideInFocus = focusMode && (category.name == "SOCIAL" || category.name == "JUEGOS")
+
+                InstalledApp(
+                    label = label,
+                    packageName = pkg,
+                    category = category,
+                    matchReason = reason,
+                    isPinned = pinnedPackages.contains(pkg),
+                    isHidden = hideInFocus
+                )
+            }
+            .distinctBy { it.packageName }
+            .sortedBy { it.label.lowercase() }
+            .toList()
+    }
+
+    fun getAppIcon(packageName: String): ImageBitmap? {
+        if (iconCache.containsKey(packageName)) {
+            return iconCache[packageName]
+        }
+        val bitmap = try {
+            val drawable = context.packageManager.getApplicationIcon(packageName)
+            val bmp: Bitmap = if (drawable is BitmapDrawable && drawable.bitmap != null) {
+                drawable.bitmap
+            } else {
+                val width = drawable.intrinsicWidth.coerceAtLeast(96)
+                val height = drawable.intrinsicHeight.coerceAtLeast(96)
+                val created = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(created)
+                drawable.setBounds(0, 0, canvas.width, canvas.height)
+                drawable.draw(canvas)
+                created
+            }
+            bmp.asImageBitmap()
+        } catch (_: Exception) {
+            null
+        }
+        iconCache[packageName] = bitmap
+        return bitmap
+    }
+
+    fun launchApp(packageName: String) {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+        launchIntent?.let {
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(it)
+        }
+    }
+}
+`;
+
+  const settingsScreenKt = `package ${pkgId}.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ${pkgId}.model.*
+
+@Composable
+fun SettingsScreen(
+    settings: LauncherSettings,
+    apps: List<InstalledApp>,
+    pinnedPackages: Set<String>,
+    dockApps: List<InstalledApp>,
+    notificationPermissionGranted: Boolean,
+    locationPermissionGranted: Boolean,
+    isDefaultLauncher: Boolean,
+    biometricAvailable: Boolean,
+    initialPage: String = "main",
+    onUpdateSettings: (LauncherSettings) -> Unit,
+    onTogglePinned: (String) -> Unit,
+    onSwapDockSlot: (Int, String) -> Unit,
+    onRequestWeatherGps: () -> Unit,
+    onRequestNotificationAccess: () -> Unit,
+    onOpenRestrictedSettings: () -> Unit,
+    onOpenDefaultHomeSettings: () -> Unit,
+    onOpenSecuritySettings: () -> Unit,
+    onTestLock: () -> Unit,
+    onClose: () -> Unit
+) {
+    var page by remember(initialPage) { mutableStateOf(initialPage) }
+    var cityInput by remember(settings.weatherCity) { mutableStateOf(settings.weatherCity) }
+
+    val (bgColor, surfaceColor, fgColor, mutedColor) = when (settings.theme) {
+        LauncherThemeMode.CLARO -> listOf(Color(0xFFF7F7F3), Color(0xFFFFFFFF), Color(0xFF18181B), Color(0xFF71717A))
+        LauncherThemeMode.PIZARRA -> listOf(Color(0xFF111317), Color(0xFF1B1E24), Color(0xFFF4F4F5), Color(0xFF94A3B8))
+        LauncherThemeMode.EREADER -> listOf(Color(0xFFF0EEE6), Color(0xFFEAE6D9), Color(0xFF1D1C18), Color(0xFF5C584C))
+        LauncherThemeMode.AMOLED -> listOf(Color(0xFF000000), Color(0xFF0E0E10), Color(0xFFF4F4F5), Color(0xFF71717A))
+    }
+    val fontFamily = if (settings.theme == LauncherThemeMode.EREADER) FontFamily.Serif else FontFamily.SansSerif
+    val swapSlotIndex = if (page.startsWith("swap:")) page.removePrefix("swap:").toIntOrNull() else null
+
+    val selectedWeatherAppLabel = remember(apps, settings.weatherAppPackage) {
+        apps.firstOrNull { it.packageName == settings.weatherAppPackage }?.label
+            ?: apps.firstOrNull { it.packageName.startsWith("de.wetteronline.wetterapp") }?.label
+            ?: "Tiempo & Radar"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgColor)
+            .systemBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 20.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = when {
+                    swapSlotIndex != null -> "Cambiar icono #\${swapSlotIndex + 1} del dock"
+                    page == "pinned" -> "Editar fijadas (\${pinnedPackages.size})"
+                    page == "dock" -> "Apps del dock (\${settings.dockCount})"
+                    page == "weather_app" -> "App de clima al tocar"
+                    else -> "Opciones de ${safeTitleKt}"
+                },
+                color = fgColor,
+                fontSize = 20.sp,
+                fontFamily = fontFamily,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = if (page == "main" || swapSlotIndex != null) "Cerrar" else "Volver",
+                color = mutedColor,
+                fontSize = 14.sp,
+                fontFamily = fontFamily,
+                modifier = Modifier
+                    .clickable {
+                        if (page == "main" || swapSlotIndex != null) onClose() else page = "main"
+                    }
+                    .padding(vertical = 6.dp, horizontal = 8.dp)
+            )
+        }
+
+        HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
+
+        if (swapSlotIndex != null) {
+            val currentPkg = dockApps.getOrNull(swapSlotIndex)?.packageName
+            LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
+                items(apps, key = { "swap_\${it.packageName}" }) { app ->
+                    val isCurrent = app.packageName == currentPkg
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSwapDockSlot(swapSlotIndex, app.packageName) }
+                            .padding(vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = app.label, color = fgColor, fontSize = 16.sp, fontFamily = fontFamily)
+                            Text(text = app.category.labelEs, color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
+                        }
+                        if (isCurrent) {
+                            Text(
+                                text = "Actual",
+                                color = fgColor,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = fontFamily
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (page == "weather_app") {
+            LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
+                items(apps, key = { "wx_\${it.packageName}" }) { app ->
+                    val isSelected = app.packageName == settings.weatherAppPackage
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onUpdateSettings(settings.copy(weatherAppPackage = app.packageName))
+                                page = "main"
+                            }
+                            .padding(vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = app.label, color = fgColor, fontSize = 16.sp, fontFamily = fontFamily)
+                            Text(text = app.packageName, color = mutedColor, fontSize = 11.sp, fontFamily = fontFamily)
+                        }
+                        if (isSelected) {
+                            Text(
+                                text = "Elegida",
+                                color = fgColor,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = fontFamily
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (page == "pinned") {
+            LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
+                items(apps, key = { it.packageName }) { app ->
+                    val isPinned = pinnedPackages.contains(app.packageName)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onTogglePinned(app.packageName) }
+                            .padding(vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = app.label, color = fgColor, fontSize = 16.sp, fontFamily = fontFamily)
+                            Text(text = app.category.labelEs, color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
+                        }
+                        Text(
+                            text = if (isPinned) "Fijada" else "Fijar",
+                            color = if (isPinned) fgColor else mutedColor,
+                            fontSize = 13.sp,
+                            fontWeight = if (isPinned) FontWeight.SemiBold else FontWeight.Normal,
+                            fontFamily = fontFamily
+                        )
+                    }
+                }
+            }
+        } else if (page == "dock") {
+            LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
+                items(apps, key = { it.packageName }) { app ->
+                    val inDock = settings.dockPackages.contains(app.packageName)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val next = if (inDock) {
+                                    settings.dockPackages.filter { it != app.packageName }
+                                } else {
+                                    val limit = if (settings.dockCount == 0) 4 else settings.dockCount
+                                    (settings.dockPackages + app.packageName).takeLast(limit)
+                                }
+                                onUpdateSettings(settings.copy(dockPackages = next))
+                            }
+                            .padding(vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(text = app.label, color = fgColor, fontSize = 16.sp, fontFamily = fontFamily)
+                        Text(
+                            text = if (inDock) "En dock" else "Elegir",
+                            color = if (inDock) fgColor else mutedColor,
+                            fontSize = 13.sp,
+                            fontWeight = if (inDock) FontWeight.SemiBold else FontWeight.Normal,
+                            fontFamily = fontFamily
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                OptionSectionTitle("Tema visual", mutedColor, fontFamily)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LauncherThemeMode.entries.forEach { mode ->
+                        ChoiceChip(
+                            label = mode.labelEs,
+                            selected = settings.theme == mode,
+                            fgColor = fgColor,
+                            surfaceColor = surfaceColor,
+                            mutedColor = mutedColor,
+                            fontFamily = fontFamily,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onUpdateSettings(settings.copy(theme = mode)) }
+                        )
+                    }
+                }
+
+                OptionSectionTitle("Tamaño de letra de la lista", mutedColor, fontFamily)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FontScaleMode.entries.forEach { scale ->
+                        ChoiceChip(
+                            label = scale.labelEs,
+                            selected = settings.fontScale == scale,
+                            fgColor = fgColor,
+                            surfaceColor = surfaceColor,
+                            mutedColor = mutedColor,
+                            fontFamily = fontFamily,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onUpdateSettings(settings.copy(fontScale = scale)) }
+                        )
+                    }
+                }
+
+                OptionSectionTitle("Tamaño del reloj", mutedColor, fontFamily)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ClockScaleMode.entries.forEach { scale ->
+                        ChoiceChip(
+                            label = scale.labelEs,
+                            selected = settings.clockScale == scale,
+                            fgColor = fgColor,
+                            surfaceColor = surfaceColor,
+                            mutedColor = mutedColor,
+                            fontFamily = fontFamily,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onUpdateSettings(settings.copy(clockScale = scale)) }
+                        )
+                    }
+                }
+
+                OptionSectionTitle("Iconos de aplicaciones", mutedColor, fontFamily)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IconStyleMode.entries.forEach { style ->
+                        ChoiceChip(
+                            label = style.labelEs,
+                            selected = settings.iconStyle == style,
+                            fgColor = fgColor,
+                            surfaceColor = surfaceColor,
+                            mutedColor = mutedColor,
+                            fontFamily = fontFamily,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onUpdateSettings(settings.copy(iconStyle = style)) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OptionSectionTitle("Dock inferior (mantener pulsado para cambiar)", mutedColor, fontFamily)
+                    Text(
+                        text = "Elegir apps",
+                        color = fgColor,
+                        fontSize = 13.sp,
+                        fontFamily = fontFamily,
+                        modifier = Modifier.clickable { page = "dock" }.padding(4.dp)
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 3, 4, 5).forEach { count ->
+                        ChoiceChip(
+                            label = if (count == 0) "No" else "\$count apps",
+                            selected = settings.dockCount == count,
+                            fgColor = fgColor,
+                            surfaceColor = surfaceColor,
+                            mutedColor = mutedColor,
+                            fontFamily = fontFamily,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onUpdateSettings(settings.copy(dockCount = count)) }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
+
+                OptionSectionTitle("Permisos y sistema", mutedColor, fontFamily)
+                SettingsActionRow(
+                    title = "Launcher predeterminado",
+                    value = if (isDefaultLauncher) "Activo" else "Elegir",
+                    fgColor = fgColor,
+                    mutedColor = mutedColor,
+                    fontFamily = fontFamily,
+                    onClick = onOpenDefaultHomeSettings
+                )
+                SettingsActionRow(
+                    title = "Permiso de ubicación (clima GPS)",
+                    value = if (locationPermissionGranted) "Concedido" else "Permitir",
+                    fgColor = fgColor,
+                    mutedColor = mutedColor,
+                    fontFamily = fontFamily,
+                    onClick = onRequestWeatherGps
+                )
+                SettingsActionRow(
+                    title = "Sector de notificaciones en pantalla",
+                    value = if (settings.showNotificationsPanel) "Visible" else "Oculto",
+                    fgColor = fgColor,
+                    mutedColor = mutedColor,
+                    fontFamily = fontFamily,
+                    onClick = {
+                        onUpdateSettings(settings.copy(showNotificationsPanel = !settings.showNotificationsPanel))
+                    }
+                )
+                SettingsActionRow(
+                    title = "Permiso de acceso a notificaciones",
+                    value = if (notificationPermissionGranted) "Concedido" else "Activar",
+                    fgColor = fgColor,
+                    mutedColor = mutedColor,
+                    fontFamily = fontFamily,
+                    onClick = onRequestNotificationAccess
+                )
+                if (!notificationPermissionGranted) {
+                    SettingsActionRow(
+                        title = "Si Android bloquea el switch (ajustes restringidos)",
+                        value = "Info app ⋮",
+                        fgColor = fgColor,
+                        mutedColor = mutedColor,
+                        fontFamily = fontFamily,
+                        onClick = onOpenRestrictedSettings
+                    )
+                }
+
+                HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
+
+                SettingsActionRow(
+                    title = "Clima en pantalla",
+                    value = if (settings.showWeather) "Activo" else "Oculto",
+                    fgColor = fgColor,
+                    mutedColor = mutedColor,
+                    fontFamily = fontFamily,
+                    onClick = { onUpdateSettings(settings.copy(showWeather = !settings.showWeather)) }
+                )
+
+                if (settings.showWeather) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(surfaceColor, RoundedCornerShape(10.dp))
+                                    .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                if (cityInput.isEmpty()) {
+                                    Text(
+                                        text = "Ciudad (ej. Santa Fe, Madrid)",
+                                        color = mutedColor,
+                                        fontSize = 13.sp,
+                                        fontFamily = fontFamily
+                                    )
+                                }
+                                BasicTextField(
+                                    value = cityInput,
+                                    onValueChange = { cityInput = it },
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = fgColor, fontSize = 13.sp, fontFamily = fontFamily),
+                                    cursorBrush = SolidColor(fgColor),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            ChoiceChip(
+                                label = "Aplicar",
+                                selected = cityInput.trim() != settings.weatherCity.trim(),
+                                fgColor = fgColor,
+                                surfaceColor = surfaceColor,
+                                mutedColor = mutedColor,
+                                fontFamily = fontFamily,
+                                onClick = { onUpdateSettings(settings.copy(weatherCity = cityInput.trim())) }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ChoiceChip(
+                                label = "Usar GPS",
+                                selected = settings.weatherCity.isBlank(),
+                                fgColor = fgColor,
+                                surfaceColor = surfaceColor,
+                                mutedColor = mutedColor,
+                                fontFamily = fontFamily,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    cityInput = ""
+                                    onRequestWeatherGps()
+                                }
+                            )
+                            ChoiceChip(
+                                label = if (settings.weatherFahrenheit) "°F" else "°C",
+                                selected = false,
+                                fgColor = fgColor,
+                                surfaceColor = surfaceColor,
+                                mutedColor = mutedColor,
+                                fontFamily = fontFamily,
+                                modifier = Modifier.weight(0.6f),
+                                onClick = {
+                                    onUpdateSettings(settings.copy(weatherFahrenheit = !settings.weatherFahrenheit))
+                                }
+                            )
+                        }
+
+                        OptionSectionTitle("Fuente meteorológica", mutedColor, fontFamily)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            WeatherSourceMode.entries.forEach { src ->
+                                ChoiceChip(
+                                    label = src.labelEs,
+                                    selected = settings.weatherSource == src,
+                                    fgColor = fgColor,
+                                    surfaceColor = surfaceColor,
+                                    mutedColor = mutedColor,
+                                    fontFamily = fontFamily,
+                                    onClick = { onUpdateSettings(settings.copy(weatherSource = src)) }
+                                )
+                            }
+                        }
+
+                        SettingsActionRow(
+                            title = "App al tocar el clima",
+                            value = selectedWeatherAppLabel,
+                            fgColor = fgColor,
+                            mutedColor = mutedColor,
+                            fontFamily = fontFamily,
+                            onClick = { page = "weather_app" }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
+
+                SettingsActionRow(
+                    title = "Editar aplicaciones fijadas",
+                    value = "\${pinnedPackages.size} fijadas",
+                    fgColor = fgColor,
+                    mutedColor = mutedColor,
+                    fontFamily = fontFamily,
+                    onClick = { page = "pinned" }
+                )
+                SettingsActionRow(
+                    title = "Mostrar 3 apps recientes junto a fijadas",
+                    value = if (settings.showRecents) "Activado" else "Desactivado",
+                    fgColor = fgColor,
+                    mutedColor = mutedColor,
+                    fontFamily = fontFamily,
+                    onClick = { onUpdateSettings(settings.copy(showRecents = !settings.showRecents)) }
+                )
+                SettingsActionRow(
+                    title = "Modo enfoque (ocultar Social y Juegos)",
+                    value = if (settings.focusMode) "Activado" else "Desactivado",
+                    fgColor = fgColor,
+                    mutedColor = mutedColor,
+                    fontFamily = fontFamily,
+                    onClick = { onUpdateSettings(settings.copy(focusMode = !settings.focusMode)) }
+                )
+                HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
+
+                OptionSectionTitle("Pantalla de bloqueo y huella", mutedColor, fontFamily)
+                SettingsActionRow(
+                    title = "Pantalla de bloqueo de ${safeTitleKt}",
+                    value = if (settings.lockScreenEnabled) "Activa" else "Inactiva",
+                    fgColor = fgColor,
+                    mutedColor = mutedColor,
+                    fontFamily = fontFamily,
+                    onClick = { onUpdateSettings(settings.copy(lockScreenEnabled = !settings.lockScreenEnabled)) }
+                )
+                if (settings.lockScreenEnabled) {
+                    SettingsActionRow(
+                        title = "Desbloqueo por huella",
+                        value = if (!biometricAvailable) {
+                            "Configurar en tel."
+                        } else if (settings.fingerprintUnlock) {
+                            "Activado"
+                        } else {
+                            "Desactivado"
+                        },
+                        fgColor = fgColor,
+                        mutedColor = mutedColor,
+                        fontFamily = fontFamily,
+                        onClick = {
+                            if (!biometricAvailable) {
+                                onOpenSecuritySettings()
+                            } else {
+                                onUpdateSettings(settings.copy(fingerprintUnlock = !settings.fingerprintUnlock))
+                            }
+                        }
+                    )
+                    SettingsActionRow(
+                        title = "Seguridad del sistema (huella o bloqueo nativo)",
+                        value = "Ajustes",
+                        fgColor = fgColor,
+                        mutedColor = mutedColor,
+                        fontFamily = fontFamily,
+                        onClick = onOpenSecuritySettings
+                    )
+                    SettingsActionRow(
+                        title = "Probar pantalla de bloqueo ahora",
+                        value = "Bloquear",
+                        fgColor = fgColor,
+                        mutedColor = mutedColor,
+                        fontFamily = fontFamily,
+                        onClick = onTestLock
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OptionSectionTitle(title: String, mutedColor: Color, fontFamily: FontFamily) {
+    Text(text = title, color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
+}
+
+@Composable
+private fun ChoiceChip(
+    label: String,
+    selected: Boolean,
+    fgColor: Color,
+    surfaceColor: Color,
+    mutedColor: Color,
+    fontFamily: FontFamily,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .background(if (selected) fgColor else surfaceColor, RoundedCornerShape(10.dp))
+            .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) surfaceColor else fgColor,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontFamily = fontFamily
+        )
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    title: String,
+    value: String,
+    fgColor: Color,
+    mutedColor: Color,
+    fontFamily: FontFamily,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = title, color = fgColor, fontSize = 15.sp, fontFamily = fontFamily, modifier = Modifier.weight(1f))
+        Text(text = value, color = mutedColor, fontSize = 13.sp, fontFamily = fontFamily)
+    }
+}
+`;
+
+  const screenKt = `package ${pkgId}.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ${pkgId}.model.AppCategory
+import ${pkgId}.model.AppNotificationItem
+import ${pkgId}.model.IconStyleMode
+import ${pkgId}.model.InstalledApp
+import ${pkgId}.model.LauncherSettings
+import ${pkgId}.model.LauncherThemeMode
+import ${pkgId}.model.WeatherInfo
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun LauncherScreen(
+    apps: List<InstalledApp>,
+    recentApps: List<InstalledApp>,
+    dockApps: List<InstalledApp>,
+    settings: LauncherSettings,
+    weather: WeatherInfo?,
+    notifications: List<AppNotificationItem>,
+    notificationPermissionGranted: Boolean,
+    isDrawerOpen: Boolean,
+    homeResetSignal: Int,
+    loadIcon: (String) -> ImageBitmap?,
+    onDrawerOpenChange: (Boolean) -> Unit,
+    onOpenSettings: (String) -> Unit,
+    onSwapDockSlot: (Int) -> Unit,
+    onWeatherClick: () -> Unit,
+    onOpenNotification: (AppNotificationItem) -> Unit,
+    onDismissNotification: (String) -> Unit,
+    onClearNotifications: () -> Unit,
+    onRequestNotificationAccess: () -> Unit,
+    onOpenRestrictedSettings: () -> Unit,
+    onLockNow: () -> Unit,
+    onLaunchApp: (String) -> Unit
+) {
+    val (bgColor, surfaceColor, fgColor, mutedColor) = when (settings.theme) {
+        LauncherThemeMode.CLARO -> listOf(Color(0xFFF7F7F3), Color(0xFFFFFFFF), Color(0xFF18181B), Color(0xFF71717A))
+        LauncherThemeMode.PIZARRA -> listOf(Color(0xFF111317), Color(0xFF1B1E24), Color(0xFFF4F4F5), Color(0xFF94A3B8))
+        LauncherThemeMode.EREADER -> listOf(Color(0xFFF0EEE6), Color(0xFFEAE6D9), Color(0xFF1D1C18), Color(0xFF5C584C))
+        LauncherThemeMode.AMOLED -> listOf(Color(0xFF000000), Color(0xFF0E0E10), Color(0xFFF4F4F5), Color(0xFF71717A))
+    }
+    val fontFamily = if (settings.theme == LauncherThemeMode.EREADER) FontFamily.Serif else FontFamily.SansSerif
+    val warmthTint = Color(0xFFD99B3A).copy(alpha = if (settings.theme == LauncherThemeMode.EREADER) ${warmthAlpha}f else 0f)
+
+    val itemSp = settings.fontScale.itemSp
+    val categorySp = settings.fontScale.categorySp
+    val clockSp = settings.clockScale.homeSp
+
+    var query by remember { mutableStateOf("") }
+    var drawerMode by remember { mutableStateOf("categories") }
+    var expandedCategory by remember { mutableStateOf<AppCategory?>(null) }
+
+    val homeListState = rememberLazyListState()
+    val drawerListState = rememberLazyListState()
+    val density = LocalDensity.current
+    val longSwipeOpenThresholdPx = with(density) { 108.dp.toPx() }
+    val swipeCloseThresholdPx = with(density) { 96.dp.toPx() }
+    var homeDragUpPx by remember { mutableFloatStateOf(0f) }
+    var drawerDragDownPx by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(homeResetSignal) {
+        if (homeResetSignal > 0) {
+            query = ""
+            expandedCategory = null
+            homeDragUpPx = 0f
+            drawerDragDownPx = 0f
+            homeListState.scrollToItem(0)
+        }
+    }
+
+    LaunchedEffect(isDrawerOpen) {
+        homeDragUpPx = 0f
+        drawerDragDownPx = 0f
+        if (!isDrawerOpen) {
+            query = ""
+        } else {
+            drawerListState.scrollToItem(0)
+        }
+    }
+
+    val visibleApps = remember(apps, query) {
+        apps.filter { !it.isHidden && (query.isBlank() || it.label.contains(query, ignoreCase = true)) }
+    }
+
+    val pinnedApps = remember(apps) { apps.filter { !it.isHidden && it.isPinned } }
+    val groupedByCategory = remember(visibleApps) {
+        visibleApps.groupBy { it.category }.toSortedMap(compareBy { it.ordinal })
+    }
+
+    val timeFormat = remember { SimpleDateFormat("${config.clock24h ? 'HH:mm' : 'hh:mm a'}", Locale.getDefault()) }
+    val dateFormat = remember { SimpleDateFormat("EEEE, d MMMM", Locale("es")) }
+    val now = remember { Date() }
+
+    val homeNestedScroll = remember(isDrawerOpen, longSwipeOpenThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (!isDrawerOpen && source == NestedScrollSource.UserInput) {
+                    if (available.y < 0f) {
+                        homeDragUpPx = (homeDragUpPx + -available.y).coerceAtMost(longSwipeOpenThresholdPx * 1.4f)
+                        if (homeDragUpPx >= longSwipeOpenThresholdPx) {
+                            homeDragUpPx = 0f
+                            onDrawerOpenChange(true)
+                        }
+                    } else if (available.y > 0f && homeDragUpPx > 0f) {
+                        homeDragUpPx = (homeDragUpPx - available.y).coerceAtLeast(0f)
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (!isDrawerOpen && homeDragUpPx >= longSwipeOpenThresholdPx * 0.65f && available.y < -1100f) {
+                    homeDragUpPx = 0f
+                    onDrawerOpenChange(true)
+                } else {
+                    homeDragUpPx = 0f
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    val drawerNestedScroll = remember(isDrawerOpen, swipeCloseThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (isDrawerOpen && source == NestedScrollSource.UserInput) {
+                    val atTop = drawerListState.firstVisibleItemIndex == 0 &&
+                        drawerListState.firstVisibleItemScrollOffset == 0
+                    if (atTop && available.y > 0f) {
+                        drawerDragDownPx = (drawerDragDownPx + available.y).coerceAtMost(swipeCloseThresholdPx * 1.5f)
+                        if (drawerDragDownPx >= swipeCloseThresholdPx) {
+                            drawerDragDownPx = 0f
+                            onDrawerOpenChange(false)
+                        }
+                    } else if (available.y < 0f && drawerDragDownPx > 0f) {
+                        drawerDragDownPx = (drawerDragDownPx + available.y).coerceAtLeast(0f)
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (isDrawerOpen && drawerDragDownPx >= swipeCloseThresholdPx * 0.6f && available.y > 1000f) {
+                    drawerDragDownPx = 0f
+                    onDrawerOpenChange(false)
+                } else {
+                    drawerDragDownPx = 0f
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(bgColor)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 18.dp)
+                .nestedScroll(homeNestedScroll)
+                .pointerInput(isDrawerOpen, longSwipeOpenThresholdPx) {
+                    detectVerticalDragGestures(
+                        onDragStart = { homeDragUpPx = 0f },
+                        onDragEnd = {
+                            if (!isDrawerOpen && homeDragUpPx >= longSwipeOpenThresholdPx) {
+                                onDrawerOpenChange(true)
+                            }
+                            homeDragUpPx = 0f
+                        },
+                        onDragCancel = { homeDragUpPx = 0f },
+                        onVerticalDrag = { _, dragAmount ->
+                            if (!isDrawerOpen) {
+                                if (dragAmount < 0f) {
+                                    homeDragUpPx = (homeDragUpPx + -dragAmount).coerceAtMost(longSwipeOpenThresholdPx * 1.4f)
+                                    if (homeDragUpPx >= longSwipeOpenThresholdPx) {
+                                        homeDragUpPx = 0f
+                                        onDrawerOpenChange(true)
+                                    }
+                                } else {
+                                    homeDragUpPx = (homeDragUpPx - dragAmount).coerceAtLeast(0f)
+                                }
+                            }
+                        }
+                    )
+                }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = timeFormat.format(now),
+                        color = fgColor,
+                        fontSize = clockSp.sp,
+                        lineHeight = (clockSp + 4).sp,
+                        fontFamily = fontFamily,
+                        fontWeight = FontWeight.Light,
+                        letterSpacing = (-1).sp
+                    )
+                    Text(
+                        text = dateFormat.format(now).replaceFirstChar { it.uppercase() },
+                        color = mutedColor,
+                        fontSize = 14.sp,
+                        fontFamily = fontFamily,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                    if (settings.showWeather) {
+                        val weatherLabel = if (weather != null) {
+                            val temp = if (settings.weatherFahrenheit) {
+                                (weather.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt()
+                            } else {
+                                weather.tempCelsius
+                            }
+                            val unit = if (settings.weatherFahrenheit) "°F" else "°C"
+                            "\$temp\$unit · \${weather.condition} · \${weather.city}"
+                        } else {
+                            "Clima · Toca para abrir o configurar"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clickable(onClick = onWeatherClick)
+                                .padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            WeatherStatusIcon(
+                                condition = weather?.condition ?: "",
+                                tint = fgColor.copy(alpha = 0.8f),
+                                size = 16.dp
+                            )
+                            Text(
+                                text = weatherLabel,
+                                color = mutedColor,
+                                fontSize = 13.sp,
+                                fontFamily = fontFamily,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (settings.lockScreenEnabled) {
+                        Box(
+                            modifier = Modifier
+                                .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                .clickable(onClick = onLockNow)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(text = "Bloquear", color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .background(surfaceColor, RoundedCornerShape(10.dp))
+                            .border(1.dp, mutedColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                            .clickable { onOpenSettings("main") }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Opciones",
+                            color = fgColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = fontFamily
+                        )
+                    }
+                }
+            }
+
+            LazyColumn(
+                state = homeListState,
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (query.isNotBlank()) {
+                    items(visibleApps, key = { "home_search_\${it.packageName}" }) { app ->
+                        AppRow(
+                            app = app,
+                            subtitle = app.category.labelEs,
+                            itemSp = itemSp,
+                            fgColor = fgColor,
+                            surfaceColor = surfaceColor,
+                            mutedColor = mutedColor,
+                            iconStyle = settings.iconStyle,
+                            fontFamily = fontFamily,
+                            loadIcon = loadIcon,
+                            onClick = { onLaunchApp(app.packageName) }
+                        )
+                    }
+                } else {
+                    if (pinnedApps.isNotEmpty() || settings.showRecents) {
+                        item(key = "pinned_and_recents") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(text = "Fijadas", color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
+                                        Text(
+                                            text = "Editar",
+                                            color = fgColor.copy(alpha = 0.8f),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            fontFamily = fontFamily,
+                                            modifier = Modifier
+                                                .clickable { onOpenSettings("pinned") }
+                                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                        )
+                                    }
+
+                                    if (pinnedApps.isEmpty()) {
+                                        Text(
+                                            text = "Toca Editar para fijar apps",
+                                            color = mutedColor,
+                                            fontSize = 13.sp,
+                                            fontFamily = fontFamily,
+                                            modifier = Modifier.clickable { onOpenSettings("pinned") }.padding(vertical = 8.dp)
+                                        )
+                                    } else {
+                                        pinnedApps.forEach { app ->
+                                            AppRow(
+                                                app = app,
+                                                itemSp = itemSp,
+                                                fgColor = fgColor,
+                                                surfaceColor = surfaceColor,
+                                                mutedColor = mutedColor,
+                                                iconStyle = settings.iconStyle,
+                                                fontFamily = fontFamily,
+                                                loadIcon = loadIcon,
+                                                compact = true,
+                                                onClick = { onLaunchApp(app.packageName) }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (settings.showRecents) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Recientes",
+                                            color = mutedColor,
+                                            fontSize = 12.sp,
+                                            fontFamily = fontFamily,
+                                            modifier = Modifier.padding(bottom = 6.dp)
+                                        )
+                                        val recentsToShow = recentApps.take(3)
+                                        if (recentsToShow.isEmpty()) {
+                                            Text(
+                                                text = "Tus últimas 3 apps aparecerán aquí",
+                                                color = mutedColor.copy(alpha = 0.75f),
+                                                fontSize = 12.sp,
+                                                fontFamily = fontFamily,
+                                                modifier = Modifier.padding(vertical = 8.dp)
+                                            )
+                                        } else {
+                                            recentsToShow.forEach { app ->
+                                                AppRow(
+                                                    app = app,
+                                                    itemSp = itemSp,
+                                                    fgColor = fgColor,
+                                                    surfaceColor = surfaceColor,
+                                                    mutedColor = mutedColor,
+                                                    iconStyle = settings.iconStyle,
+                                                    fontFamily = fontFamily,
+                                                    loadIcon = loadIcon,
+                                                    compact = true,
+                                                    onClick = { onLaunchApp(app.packageName) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 12.dp),
+                                color = mutedColor.copy(alpha = 0.18f)
+                            )
+                        }
+                    }
+
+                    if (settings.showNotificationsPanel) {
+                        item(key = "notifications_sector") {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (notificationPermissionGranted) {
+                                            "Notificaciones (\${notifications.size})"
+                                        } else {
+                                            "Notificaciones"
+                                        },
+                                        color = mutedColor,
+                                        fontSize = 12.sp,
+                                        fontFamily = fontFamily
+                                    )
+                                    if (notificationPermissionGranted && notifications.isNotEmpty()) {
+                                        Text(
+                                            text = "Limpiar",
+                                            color = fgColor.copy(alpha = 0.8f),
+                                            fontSize = 12.sp,
+                                            fontFamily = fontFamily,
+                                            modifier = Modifier
+                                                .clickable(onClick = onClearNotifications)
+                                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+
+                                if (!notificationPermissionGranted) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(surfaceColor, RoundedCornerShape(12.dp))
+                                            .border(1.dp, mutedColor.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.clickable(onClick = onRequestNotificationAccess)) {
+                                            Text(
+                                                text = "Activar acceso a notificaciones",
+                                                color = fgColor,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                fontFamily = fontFamily
+                                            )
+                                            Text(
+                                                text = "1) Tocá aquí para habilitar las notificaciones.",
+                                                color = mutedColor,
+                                                fontSize = 12.sp,
+                                                fontFamily = fontFamily,
+                                                modifier = Modifier.padding(top = 2.dp)
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .border(1.dp, mutedColor.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
+                                                .clickable(onClick = onOpenRestrictedSettings)
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = "Si sale bloqueado: Info app → ⋮ → Permitir ajustes restringidos",
+                                                color = fgColor.copy(alpha = 0.85f),
+                                                fontSize = 11.sp,
+                                                fontFamily = fontFamily
+                                            )
+                                        }
+                                    }
+                                } else if (notifications.isEmpty()) {
+                                    Text(
+                                        text = "Sin notificaciones pendientes",
+                                        color = mutedColor,
+                                        fontSize = 13.sp,
+                                        fontFamily = fontFamily,
+                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    )
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        notifications.take(5).forEach { notif ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(surfaceColor, RoundedCornerShape(10.dp))
+                                                    .border(1.dp, mutedColor.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                                                    .clickable { onOpenNotification(notif) }
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "\${notif.appLabel} · \${notif.title}",
+                                                        color = fgColor,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        fontFamily = fontFamily,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    if (notif.text.isNotEmpty()) {
+                                                        Text(
+                                                            text = notif.text,
+                                                            color = mutedColor,
+                                                            fontSize = 12.sp,
+                                                            fontFamily = fontFamily,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = "×",
+                                                    color = mutedColor,
+                                                    fontSize = 16.sp,
+                                                    modifier = Modifier
+                                                        .clickable { onDismissNotification(notif.key) }
+                                                        .padding(start = 10.dp, end = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            val pullProgress = (homeDragUpPx / longSwipeOpenThresholdPx).coerceIn(0f, 1f)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onDrawerOpenChange(true) }
+                    .padding(top = 6.dp, bottom = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (pullProgress > 0.05f) {
+                    Box(
+                        modifier = Modifier
+                            .width(64.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(mutedColor.copy(alpha = 0.2f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(pullProgress)
+                                .background(fgColor.copy(alpha = 0.75f))
+                        )
+                    }
+                }
+                Text(
+                    text = if (pullProgress > 0.15f) {
+                        "↑ Sigue deslizando para abrir el cajón"
+                    } else {
+                        "↑ Desliza largo hacia arriba · Todas las apps"
+                    },
+                    color = mutedColor.copy(alpha = if (pullProgress > 0.15f) 0.95f else 0.75f),
+                    fontSize = 11.sp,
+                    fontFamily = fontFamily
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .background(surfaceColor, RoundedCornerShape(14.dp))
+                    .border(1.dp, mutedColor.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Buscar aplicación...",
+                        color = mutedColor,
+                        fontSize = itemSp.coerceAtMost(20).sp,
+                        fontFamily = fontFamily
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = fgColor, fontSize = itemSp.coerceAtMost(20).sp, fontFamily = fontFamily),
+                    cursorBrush = SolidColor(fgColor),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (settings.dockCount > 0 && dockApps.isNotEmpty()) {
+                val dockIconStyle = if (settings.iconStyle == IconStyleMode.ORIGINAL) {
+                    IconStyleMode.ORIGINAL
+                } else {
+                    IconStyleMode.ADAPTADO
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    dockApps.take(settings.dockCount).forEachIndexed { slotIndex, app ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .combinedClickable(
+                                    onClick = { onLaunchApp(app.packageName) },
+                                    onLongClick = { onSwapDockSlot(slotIndex) }
+                                )
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            LauncherAppIcon(
+                                packageName = app.packageName,
+                                fallbackInitial = app.label.take(1).uppercase(),
+                                iconStyle = dockIconStyle,
+                                size = 44.dp,
+                                fgColor = fgColor,
+                                surfaceColor = surfaceColor,
+                                mutedColor = mutedColor,
+                                loadIcon = loadIcon
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isDrawerOpen,
+            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(bgColor)
+                    .systemBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .nestedScroll(drawerNestedScroll)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(swipeCloseThresholdPx) {
+                            detectVerticalDragGestures(
+                                onDragStart = { drawerDragDownPx = 0f },
+                                onDragEnd = {
+                                    if (drawerDragDownPx >= swipeCloseThresholdPx) {
+                                        onDrawerOpenChange(false)
+                                    }
+                                    drawerDragDownPx = 0f
+                                },
+                                onDragCancel = { drawerDragDownPx = 0f },
+                                onVerticalDrag = { _, dragAmount ->
+                                    if (dragAmount > 0f) {
+                                        drawerDragDownPx += dragAmount
+                                        if (drawerDragDownPx >= swipeCloseThresholdPx) {
+                                            drawerDragDownPx = 0f
+                                            onDrawerOpenChange(false)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(bottom = 10.dp)
+                            .width(42.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(mutedColor.copy(alpha = 0.35f))
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Todas las apps",
+                                color = fgColor,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = fontFamily
+                            )
+                            Text(
+                                text = "\${visibleApps.size} aplicaciones",
+                                color = mutedColor,
+                                fontSize = 12.sp,
+                                fontFamily = fontFamily
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            DrawerModePill(
+                                label = "Categorías",
+                                selected = drawerMode == "categories",
+                                fgColor = fgColor,
+                                surfaceColor = surfaceColor,
+                                mutedColor = mutedColor,
+                                fontFamily = fontFamily,
+                                onClick = { drawerMode = "categories" }
+                            )
+                            DrawerModePill(
+                                label = "A–Z",
+                                selected = drawerMode == "az",
+                                fgColor = fgColor,
+                                surfaceColor = surfaceColor,
+                                mutedColor = mutedColor,
+                                fontFamily = fontFamily,
+                                onClick = { drawerMode = "az" }
+                            )
+                            Text(
+                                text = "Cerrar",
+                                color = mutedColor,
+                                fontSize = 13.sp,
+                                fontFamily = fontFamily,
+                                modifier = Modifier
+                                    .clickable { onDrawerOpenChange(false) }
+                                    .padding(start = 6.dp, top = 6.dp, bottom = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
+
+                LazyColumn(
+                    state = drawerListState,
+                    modifier = Modifier.weight(1f).padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (query.isNotBlank() || drawerMode == "az") {
+                        items(visibleApps, key = { "drawer_\${it.packageName}" }) { app ->
+                            AppRow(
+                                app = app,
+                                subtitle = app.category.labelEs,
+                                itemSp = itemSp,
+                                fgColor = fgColor,
+                                surfaceColor = surfaceColor,
+                                mutedColor = mutedColor,
+                                iconStyle = settings.iconStyle,
+                                fontFamily = fontFamily,
+                                loadIcon = loadIcon,
+                                onClick = {
+                                    onDrawerOpenChange(false)
+                                    onLaunchApp(app.packageName)
+                                }
+                            )
+                        }
+                    } else {
+                        groupedByCategory.forEach { (category, categoryApps) ->
+                            val isExpanded = expandedCategory == category
+                            item(key = "drawer_cat_\${category.name}") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { expandedCategory = if (isExpanded) null else category }
+                                        .padding(vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = category.labelEs,
+                                        color = fgColor,
+                                        fontSize = categorySp.sp,
+                                        fontFamily = fontFamily,
+                                        fontWeight = if (isExpanded) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                    Text(
+                                        text = "\${categoryApps.size}",
+                                        color = mutedColor,
+                                        fontSize = 14.sp,
+                                        fontFamily = fontFamily
+                                    )
+                                }
+                                AnimatedVisibility(visible = isExpanded) {
+                                    Column(modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)) {
+                                        categoryApps.forEach { app ->
+                                            AppRow(
+                                                app = app,
+                                                itemSp = itemSp,
+                                                fgColor = fgColor.copy(alpha = 0.92f),
+                                                surfaceColor = surfaceColor,
+                                                mutedColor = mutedColor,
+                                                iconStyle = settings.iconStyle,
+                                                fontFamily = fontFamily,
+                                                loadIcon = loadIcon,
+                                                onClick = {
+                                                    onDrawerOpenChange(false)
+                                                    onLaunchApp(app.packageName)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                        .background(surfaceColor, RoundedCornerShape(14.dp))
+                        .border(1.dp, mutedColor.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 16.dp, vertical = 13.dp)
+                ) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "Buscar en todas las apps...",
+                            color = mutedColor,
+                            fontSize = itemSp.coerceAtMost(20).sp,
+                            fontFamily = fontFamily
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = fgColor, fontSize = itemSp.coerceAtMost(20).sp, fontFamily = fontFamily),
+                        cursorBrush = SolidColor(fgColor),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        if (settings.theme == LauncherThemeMode.EREADER) {
+            Box(modifier = Modifier.fillMaxSize().background(warmthTint))
+        }
+    }
+}
+
+@Composable
+private fun DrawerModePill(
+    label: String,
+    selected: Boolean,
+    fgColor: Color,
+    surfaceColor: Color,
+    mutedColor: Color,
+    fontFamily: FontFamily,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) fgColor else surfaceColor)
+            .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) surfaceColor else fgColor,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontFamily = fontFamily
+        )
+    }
+}
+
+@Composable
+fun WeatherStatusIcon(
+    condition: String,
+    tint: Color,
+    size: Dp = 16.dp
+) {
+    val c = condition.lowercase(Locale.getDefault())
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = (w * 0.11f).coerceAtLeast(1.8f)
+
+        fun drawCloud(topY: Float, scale: Float = 1f) {
+            val cw = w * scale
+            val ch = h * scale
+            val left = (w - cw) / 2f
+            drawCircle(
+                color = tint,
+                radius = cw * 0.22f,
+                center = Offset(left + cw * 0.48f, topY + ch * 0.34f),
+                style = Stroke(width = stroke)
+            )
+            drawCircle(
+                color = tint,
+                radius = cw * 0.16f,
+                center = Offset(left + cw * 0.28f, topY + ch * 0.44f),
+                style = Stroke(width = stroke)
+            )
+            drawLine(
+                color = tint,
+                start = Offset(left + cw * 0.22f, topY + ch * 0.58f),
+                end = Offset(left + cw * 0.78f, topY + ch * 0.58f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
+        }
+
+        when {
+            c.contains("tormenta") -> {
+                drawCloud(topY = 0f, scale = 0.9f)
+                drawLine(tint, Offset(w * 0.52f, h * 0.56f), Offset(w * 0.40f, h * 0.78f), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.40f, h * 0.78f), Offset(w * 0.58f, h * 0.78f), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.58f, h * 0.78f), Offset(w * 0.46f, h * 0.96f), stroke, StrokeCap.Round)
+            }
+            c.contains("lluvia") || c.contains("llovizna") -> {
+                drawCloud(topY = 0f, scale = 0.9f)
+                drawLine(tint, Offset(w * 0.34f, h * 0.68f), Offset(w * 0.28f, h * 0.9f), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.52f, h * 0.68f), Offset(w * 0.46f, h * 0.9f), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.70f, h * 0.68f), Offset(w * 0.64f, h * 0.9f), stroke, StrokeCap.Round)
+            }
+            c.contains("nieve") -> {
+                val cx = w / 2f
+                val cy = h / 2f
+                val r = w * 0.36f
+                drawLine(tint, Offset(cx - r, cy), Offset(cx + r, cy), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(cx, cy - r), Offset(cx, cy + r), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(cx - r * 0.7f, cy - r * 0.7f), Offset(cx + r * 0.7f, cy + r * 0.7f), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(cx - r * 0.7f, cy + r * 0.7f), Offset(cx + r * 0.7f, cy - r * 0.7f), stroke, StrokeCap.Round)
+            }
+            c.contains("niebla") -> {
+                drawLine(tint, Offset(w * 0.14f, h * 0.30f), Offset(w * 0.86f, h * 0.30f), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.22f, h * 0.52f), Offset(w * 0.78f, h * 0.52f), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.14f, h * 0.74f), Offset(w * 0.86f, h * 0.74f), stroke, StrokeCap.Round)
+            }
+            c.contains("algo nublado") || c.contains("parcial") -> {
+                drawCircle(
+                    color = tint,
+                    radius = w * 0.18f,
+                    center = Offset(w * 0.68f, h * 0.30f),
+                    style = Stroke(width = stroke)
+                )
+                drawCloud(topY = h * 0.14f, scale = 0.88f)
+            }
+            c.contains("nublado") -> {
+                drawCloud(topY = h * 0.12f, scale = 1f)
+            }
+            else -> {
+                val cx = w / 2f
+                val cy = h / 2f
+                drawCircle(
+                    color = tint,
+                    radius = w * 0.22f,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = stroke)
+                )
+                for (i in 0 until 8) {
+                    val angle = Math.toRadians((i * 45).toDouble())
+                    val r1 = w * 0.33f
+                    val r2 = w * 0.44f
+                    drawLine(
+                        color = tint,
+                        start = Offset(cx + (r1 * cos(angle)).toFloat(), cy + (r1 * sin(angle)).toFloat()),
+                        end = Offset(cx + (r2 * cos(angle)).toFloat(), cy + (r2 * sin(angle)).toFloat()),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppRow(
+    app: InstalledApp,
+    subtitle: String? = null,
+    itemSp: Int,
+    fgColor: Color,
+    surfaceColor: Color,
+    mutedColor: Color,
+    iconStyle: IconStyleMode,
+    fontFamily: FontFamily,
+    loadIcon: (String) -> ImageBitmap?,
+    compact: Boolean = false,
+    onClick: () -> Unit
+) {
+    val adjustedSp = if (compact) (itemSp - 2).coerceAtLeast(12) else itemSp
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = if (compact) 7.dp else 9.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (iconStyle != IconStyleMode.SOLO_TEXTO) {
+                LauncherAppIcon(
+                    packageName = app.packageName,
+                    fallbackInitial = app.label.take(1).uppercase(),
+                    iconStyle = iconStyle,
+                    size = if (compact) 24.dp else 28.dp,
+                    fgColor = fgColor,
+                    surfaceColor = surfaceColor,
+                    mutedColor = mutedColor,
+                    loadIcon = loadIcon
+                )
+            }
+            Text(
+                text = app.label,
+                color = fgColor,
+                fontSize = adjustedSp.sp,
+                fontFamily = fontFamily,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (subtitle != null) {
+            Text(
+                text = subtitle,
+                color = mutedColor,
+                fontSize = 12.sp,
+                fontFamily = fontFamily,
+                modifier = Modifier.padding(start = 8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun LauncherAppIcon(
+    packageName: String,
+    fallbackInitial: String,
+    iconStyle: IconStyleMode,
+    size: Dp,
+    fgColor: Color,
+    surfaceColor: Color,
+    mutedColor: Color,
+    loadIcon: (String) -> ImageBitmap?
+) {
+    val bitmap = remember(packageName) { loadIcon(packageName) }
+    val monoFilter = remember {
+        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+    }
+    val shape = RoundedCornerShape(if (size >= 40.dp) 13.dp else 8.dp)
+
+    if (iconStyle == IconStyleMode.ADAPTADO) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(shape)
+                .background(surfaceColor)
+                .border(1.dp, mutedColor.copy(alpha = 0.25f), shape)
+                .padding(if (size >= 40.dp) 8.dp else 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = null,
+                    colorFilter = monoFilter,
+                    alpha = 0.9f,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(text = fallbackInitial, color = fgColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    } else {
+        Box(
+            modifier = Modifier.size(size).clip(shape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (bitmap != null) {
+                Image(bitmap = bitmap, contentDescription = null, modifier = Modifier.fillMaxSize())
+            } else {
+                Text(text = fallbackInitial, color = fgColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+`;
+
+  const lockScreenKt = `package ${pkgId}.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ${pkgId}.model.AppNotificationItem
+import ${pkgId}.model.ClockScaleMode
+import ${pkgId}.model.LauncherThemeMode
+import ${pkgId}.model.WeatherInfo
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@Composable
+fun LockScreen(
+    theme: LauncherThemeMode,
+    clockScale: ClockScaleMode,
+    weather: WeatherInfo?,
+    showWeather: Boolean,
+    weatherFahrenheit: Boolean,
+    notifications: List<AppNotificationItem>,
+    notificationPermissionGranted: Boolean,
+    fingerprintEnabled: Boolean,
+    fingerprintHint: String?,
+    onOpenNotification: (AppNotificationItem) -> Unit,
+    onRequestNotificationAccess: () -> Unit,
+    onFingerprintUnlock: () -> Unit,
+    onUnlock: () -> Unit,
+    onQuickDialer: () -> Unit,
+    onQuickCamera: () -> Unit
+) {
+    val (bgColor, surfaceColor, fgColor, mutedColor) = when (theme) {
+        LauncherThemeMode.CLARO -> listOf(Color(0xFFF7F7F3), Color(0xFFFFFFFF), Color(0xFF18181B), Color(0xFF71717A))
+        LauncherThemeMode.PIZARRA -> listOf(Color(0xFF111317), Color(0xFF1B1E24), Color(0xFFF4F4F5), Color(0xFF94A3B8))
+        LauncherThemeMode.EREADER -> listOf(Color(0xFFF0EEE6), Color(0xFFEAE6D9), Color(0xFF1D1C18), Color(0xFF5C584C))
+        LauncherThemeMode.AMOLED -> listOf(Color(0xFF000000), Color(0xFF0E0E10), Color(0xFFF4F4F5), Color(0xFF71717A))
+    }
+    val clockStyle = "${config.lockClockStyle}"
+    val isEReader = theme == LauncherThemeMode.EREADER
+    val fontFamily = if (isEReader) FontFamily.Serif else FontFamily.SansSerif
+    val clockFont = if (clockStyle == "editorial" || isEReader) FontFamily.Serif else FontFamily.SansSerif
+    val clockSp = if (clockStyle == "compact") (clockScale.lockSp - 12).coerceAtLeast(30) else clockScale.lockSp
+    val warmthTint = Color(0xFFD99B3A).copy(alpha = if (isEReader) ${warmthAlpha}f else 0f)
+
+    val timeFormat = remember { SimpleDateFormat("${config.clock24h ? 'HH:mm' : 'hh:mm a'}", Locale.getDefault()) }
+    val dateFormat = remember { SimpleDateFormat("EEEE, d MMMM", Locale("es")) }
+    val now = remember { Date() }
+    var showAllNotifications by remember { mutableStateOf(false) }
+    var swipeUpAccumulator by remember { mutableFloatStateOf(0f) }
+    val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgColor)
+            .pointerInput(fingerprintEnabled) {
+                detectVerticalDragGestures(
+                    onDragStart = { swipeUpAccumulator = 0f },
+                    onDragEnd = { swipeUpAccumulator = 0f },
+                    onDragCancel = { swipeUpAccumulator = 0f },
+                    onVerticalDrag = { _, dragAmount ->
+                        if (dragAmount < 0f) {
+                            swipeUpAccumulator += -dragAmount
+                            if (swipeUpAccumulator >= swipeThresholdPx) {
+                                swipeUpAccumulator = 0f
+                                if (fingerprintEnabled) onFingerprintUnlock() else onUnlock()
+                            }
+                        }
+                    }
+                )
+            }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = if (clockStyle == "compact") Alignment.Start else Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier.padding(top = 14.dp),
+                horizontalAlignment = if (clockStyle == "compact") Alignment.Start else Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = timeFormat.format(now),
+                    color = fgColor,
+                    fontSize = clockSp.sp,
+                    lineHeight = (clockSp + 4).sp,
+                    fontFamily = clockFont,
+                    fontWeight = if (clockStyle == "compact") FontWeight.SemiBold else FontWeight.Light
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = dateFormat.format(now).replaceFirstChar { it.uppercase() },
+                    color = mutedColor,
+                    fontSize = 14.sp,
+                    fontFamily = fontFamily
+                )
+                if (showWeather && weather != null) {
+                    val temp = if (weatherFahrenheit) {
+                        (weather.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt()
+                    } else {
+                        weather.tempCelsius
+                    }
+                    val unit = if (weatherFahrenheit) "°F" else "°C"
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        WeatherStatusIcon(
+                            condition = weather.condition,
+                            tint = fgColor.copy(alpha = 0.85f),
+                            size = 16.dp
+                        )
+                        Text(
+                            text = "\$temp\$unit · \${weather.condition} · \${weather.city}",
+                            color = mutedColor,
+                            fontSize = 13.sp,
+                            fontFamily = fontFamily
+                        )
+                    }
+                }
+                ${
+                  safeLockMessage.trim().length > 0
+                    ? `Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "${safeLockMessage}",
+                    color = mutedColor,
+                    fontSize = 12.sp,
+                    fontFamily = fontFamily,
+                    textAlign = if (clockStyle == "compact") TextAlign.Start else TextAlign.Center
+                )`
+                    : ''
+                }
+            }
+
+            ${
+              config.lockShowNotifications
+                ? `Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(vertical = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!notificationPermissionGranted) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(surfaceColor)
+                            .border(1.dp, mutedColor.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
+                            .clickable(onClick = onRequestNotificationAccess)
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Notificaciones en bloqueo",
+                            color = fgColor,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = fontFamily
+                        )
+                        Text(
+                            text = "Tocá para activar el acceso a notificaciones",
+                            color = mutedColor,
+                            fontSize = 13.sp,
+                            fontFamily = fontFamily
+                        )
+                    }
+                } else if (notifications.isEmpty()) {
+                    Text(
+                        text = "Sin notificaciones pendientes",
+                        color = mutedColor,
+                        fontSize = 13.sp,
+                        fontFamily = fontFamily,
+                        textAlign = TextAlign.Center
+                    )
+                } else {
+                    val visibleList = if (showAllNotifications) notifications else notifications.take(2)
+                    val remaining = (notifications.size - visibleList.size).coerceAtLeast(0)
+                    val isFeatured = notifications.size == 1
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Notificaciones · \${notifications.size}",
+                                color = mutedColor,
+                                fontSize = 12.sp,
+                                fontFamily = fontFamily
+                            )
+                            if (notifications.size > 2) {
+                                Text(
+                                    text = if (showAllNotifications) "Ver menos" else "Ver todas",
+                                    color = fgColor.copy(alpha = 0.85f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = fontFamily,
+                                    modifier = Modifier
+                                        .clickable { showAllNotifications = !showAllNotifications }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        visibleList.forEach { notif ->
+                            val timeLabel = remember(notif.postTime) {
+                                timeFormat.format(Date(notif.postTime))
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(surfaceColor)
+                                    .border(1.dp, mutedColor.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
+                                    .clickable { onOpenNotification(notif) }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(fgColor.copy(alpha = 0.1f))
+                                                .border(1.dp, mutedColor.copy(alpha = 0.22f), RoundedCornerShape(6.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = notif.appLabel.take(1).uppercase(),
+                                                color = fgColor,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = fontFamily
+                                            )
+                                        }
+                                        Text(
+                                            text = notif.appLabel,
+                                            color = mutedColor,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            fontFamily = fontFamily,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = timeLabel,
+                                        color = mutedColor.copy(alpha = 0.85f),
+                                        fontSize = 12.sp,
+                                        fontFamily = fontFamily,
+                                        modifier = Modifier.padding(start = 8.dp)
+                                    )
+                                }
+
+                                Text(
+                                    text = notif.title,
+                                    color = fgColor,
+                                    fontSize = if (isFeatured) 17.sp else 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = fontFamily,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
+                                if (notif.text.isNotEmpty()) {
+                                    Text(
+                                        text = notif.text,
+                                        color = fgColor.copy(alpha = 0.82f),
+                                        fontSize = if (isFeatured) 15.sp else 14.sp,
+                                        lineHeight = if (isFeatured) 21.sp else 20.sp,
+                                        fontFamily = fontFamily,
+                                        maxLines = if (isFeatured) 3 else 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!showAllNotifications && remaining > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(surfaceColor)
+                                    .border(1.dp, mutedColor.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                                    .clickable { showAllNotifications = true }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (remaining == 1) "+ 1 notificación más" else "+ \$remaining notificaciones más",
+                                    color = mutedColor,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = fontFamily
+                                )
+                            }
+                        }
+                    }
+                }
+            }`
+                : `Spacer(modifier = Modifier.weight(1f))`
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val hintText = when {
+                    !fingerprintHint.isNullOrBlank() -> fingerprintHint
+                    fingerprintEnabled -> "Toca el sensor lateral o pulsa Huella"
+                    else -> "Desliza hacia arriba o pulsa Desbloquear"
+                }
+                Text(
+                    text = hintText,
+                    color = mutedColor,
+                    fontSize = 12.sp,
+                    fontFamily = fontFamily,
+                    textAlign = TextAlign.Center
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ${
+                      config.lockShowQuickActions
+                        ? `Text(
+                        text = "Teléfono",
+                        color = mutedColor,
+                        fontSize = 13.sp,
+                        fontFamily = fontFamily,
+                        modifier = Modifier.clickable(onClick = onQuickDialer).padding(12.dp)
+                    )`
+                        : 'Spacer(modifier = Modifier.width(64.dp))'
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .background(surfaceColor, RoundedCornerShape(18.dp))
+                            .border(1.dp, mutedColor.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                            .clickable(onClick = if (fingerprintEnabled) onFingerprintUnlock else onUnlock)
+                            .padding(horizontal = 22.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (fingerprintEnabled) {
+                            FingerprintGlyph(tint = fgColor)
+                        }
+                        Text(
+                            text = if (fingerprintEnabled) "Huella · Desbloquear" else "Desbloquear",
+                            color = fgColor,
+                            fontSize = 13.sp,
+                            fontFamily = fontFamily
+                        )
+                    }
+
+                    ${
+                      config.lockShowQuickActions
+                        ? `Text(
+                        text = "Cámara",
+                        color = mutedColor,
+                        fontSize = 13.sp,
+                        fontFamily = fontFamily,
+                        modifier = Modifier.clickable(onClick = onQuickCamera).padding(12.dp)
+                    )`
+                        : 'Spacer(modifier = Modifier.width(64.dp))'
+                    }
+                }
+            }
+        }
+
+        if (isEReader) {
+            Box(modifier = Modifier.fillMaxSize().background(warmthTint))
+        }
+    }
+}
+
+@Composable
+private fun FingerprintGlyph(tint: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 2.2f
+        drawArc(
+            color = tint,
+            startAngle = 195f,
+            sweepAngle = 150f,
+            useCenter = false,
+            topLeft = Offset(w * 0.14f, h * 0.10f),
+            size = Size(w * 0.72f, h * 0.72f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = tint,
+            startAngle = 185f,
+            sweepAngle = 175f,
+            useCenter = false,
+            topLeft = Offset(w * 0.27f, h * 0.24f),
+            size = Size(w * 0.46f, h * 0.46f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = tint,
+            startAngle = 180f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(w * 0.40f, h * 0.38f),
+            size = Size(w * 0.20f, h * 0.26f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.50f, h * 0.50f),
+            end = Offset(w * 0.50f, h * 0.88f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+    }
+}
+`;
+
+  const mainActivityKt = `package ${pkgId}
+
+import android.Manifest
+import android.app.KeyguardManager
+import android.app.role.RoleManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.MediaStore
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.runtime.*
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import ${pkgId}.data.AppRepository
+import ${pkgId}.data.LauncherPrefs
+import ${pkgId}.data.WeatherRepository
+import ${pkgId}.model.AppNotificationItem
+import ${pkgId}.model.InstalledApp
+import ${pkgId}.model.LauncherSettings
+import ${pkgId}.model.WeatherInfo
+import ${pkgId}.model.WeatherSourceMode
+import ${pkgId}.service.NotificationStore
+import ${pkgId}.ui.LauncherScreen
+import ${pkgId}.ui.LockScreen
+import ${pkgId}.ui.SettingsScreen
+
+class MainActivity : FragmentActivity() {
+
+    private lateinit var repository: AppRepository
+    private lateinit var prefs: LauncherPrefs
+    private lateinit var weatherRepository: WeatherRepository
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var activeBiometricPrompt: BiometricPrompt? = null
+    private var biometricPromptInFlight = false
+    private var suppressAutoBiometricOnce = false
+
+    private var appsState by mutableStateOf<List<InstalledApp>>(emptyList())
+    private var settingsState by mutableStateOf(LauncherSettings())
+    private var pinnedState by mutableStateOf<Set<String>>(emptySet())
+    private var recentPackagesState by mutableStateOf<List<String>>(emptyList())
+    private var weatherState by mutableStateOf<WeatherInfo?>(null)
+    private var weatherRefreshKey by mutableIntStateOf(0)
+    private var notificationAccessGranted by mutableStateOf(false)
+    private var locationPermissionGranted by mutableStateOf(false)
+    private var isDefaultHomeGranted by mutableStateOf(false)
+    private var biometricAvailable by mutableStateOf(false)
+    private var settingsPageState by mutableStateOf<String?>(null)
+    private var drawerOpenState by mutableStateOf(false)
+    private var homeResetSignal by mutableIntStateOf(0)
+    private var isLockedState by mutableStateOf(false)
+    private var lockErrorHint by mutableStateOf<String?>(null)
+
+    private val locationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            locationPermissionGranted = granted
+            if (granted) {
+                val updated = settingsState.copy(weatherCity = "")
+                settingsState = updated
+                prefs.saveSettings(updated)
+                weatherRefreshKey++
+            } else if (!shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+                NotificationStore.openAppDetailsSettings(this)
+            }
+        }
+
+    private val roleRequestLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            refreshPermissionStates()
+        }
+
+    private val systemReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    suppressAutoBiometricOnce = false
+                    biometricPromptInFlight = false
+                    activeBiometricPrompt?.cancelAuthentication()
+                    activeBiometricPrompt = null
+                    if (settingsState.lockScreenEnabled) {
+                        isLockedState = true
+                        configureShowWhenLocked(true)
+                    }
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    suppressAutoBiometricOnce = false
+                    if (settingsState.lockScreenEnabled && isLockedState) {
+                        configureShowWhenLocked(true)
+                        try {
+                            val showLock = Intent(this@MainActivity, MainActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            }
+                            startActivity(showLock)
+                        } catch (_: Exception) {
+                        }
+                        mainHandler.postDelayed({ triggerFingerprintIfReady() }, 180L)
+                    }
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    if (isLockedState) {
+                        unlockScreen()
+                    }
+                }
+                else -> {
+                    appsState = repository.loadLaunchableApps(
+                        pinnedPackages = pinnedState,
+                        focusMode = settingsState.focusMode
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        configureShowWhenLocked(false)
+
+        repository = AppRepository(this)
+        prefs = LauncherPrefs(this)
+        weatherRepository = WeatherRepository(this)
+
+        settingsState = prefs.loadSettings()
+        pinnedState = prefs.loadPinnedPackages()
+        recentPackagesState = prefs.loadRecentPackages()
+        weatherState = prefs.loadCachedWeather()
+        refreshPermissionStates()
+        appsState = repository.loadLaunchableApps(
+            pinnedPackages = pinnedState,
+            focusMode = settingsState.focusMode
+        )
+
+        if (settingsState.dockPackages.isEmpty() && settingsState.dockCount > 0 && appsState.isNotEmpty()) {
+            val initialDock = (appsState.filter { it.isPinned } + appsState)
+                .distinctBy { it.packageName }
+                .take(settingsState.dockCount)
+                .map { it.packageName }
+            settingsState = settingsState.copy(dockPackages = initialDock)
+            prefs.saveSettings(settingsState)
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    isLockedState && settingsState.lockScreenEnabled -> Unit
+                    settingsPageState != null -> settingsPageState = null
+                    drawerOpenState -> drawerOpenState = false
+                }
+            }
+        })
+
+        val pkgFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        val screenFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(systemReceiver, pkgFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(systemReceiver, screenFilter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(systemReceiver, pkgFilter)
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(systemReceiver, screenFilter)
+        }
+
+        setContent {
+            LaunchedEffect(
+                settingsState.showWeather,
+                settingsState.weatherCity,
+                settingsState.weatherSource,
+                weatherRefreshKey
+            ) {
+                if (settingsState.showWeather) {
+                    val fresh = weatherRepository.fetchWeather(
+                        cityQuery = settingsState.weatherCity,
+                        source = settingsState.weatherSource
+                    )
+                    if (fresh != null) {
+                        weatherState = fresh
+                        prefs.saveCachedWeather(fresh)
+                    }
+                }
+            }
+
+            val effectiveWeather = if (
+                settingsState.weatherSource == WeatherSourceMode.AUTO &&
+                NotificationStore.weatherFromAppNotification != null
+            ) {
+                NotificationStore.weatherFromAppNotification
+            } else {
+                weatherState
+            }
+
+            val recentApps = remember(appsState, recentPackagesState) {
+                val byPkg = appsState.associateBy { it.packageName }
+                recentPackagesState.mapNotNull { byPkg[it] }.take(3)
+            }
+
+            val dockApps = remember(appsState, settingsState.dockPackages, settingsState.dockCount) {
+                if (settingsState.dockCount <= 0) {
+                    emptyList()
+                } else {
+                    val byPkg = appsState.associateBy { it.packageName }
+                    val selected = settingsState.dockPackages.mapNotNull { byPkg[it] }
+                    val remaining = appsState.filter { candidate ->
+                        selected.none { it.packageName == candidate.packageName }
+                    }
+                    (selected + remaining).take(settingsState.dockCount)
+                }
+            }
+
+            if (isLockedState && settingsState.lockScreenEnabled) {
+                LockScreen(
+                    theme = settingsState.theme,
+                    clockScale = settingsState.clockScale,
+                    weather = effectiveWeather,
+                    showWeather = settingsState.showWeather,
+                    weatherFahrenheit = settingsState.weatherFahrenheit,
+                    notifications = NotificationStore.notifications,
+                    notificationPermissionGranted = notificationAccessGranted,
+                    fingerprintEnabled = settingsState.fingerprintUnlock && biometricAvailable,
+                    fingerprintHint = lockErrorHint,
+                    onOpenNotification = { item ->
+                        if (settingsState.fingerprintUnlock && biometricAvailable) {
+                            suppressAutoBiometricOnce = false
+                            promptFingerprintUnlock {
+                                unlockScreen()
+                                openNotificationItem(item)
+                            }
+                        } else {
+                            unlockScreen()
+                            openNotificationItem(item)
+                        }
+                    },
+                    onRequestNotificationAccess = {
+                        unlockScreen()
+                        NotificationStore.openPermissionSettings(this@MainActivity)
+                    },
+                    onFingerprintUnlock = {
+                        suppressAutoBiometricOnce = false
+                        promptFingerprintUnlock { unlockScreen() }
+                    },
+                    onUnlock = {
+                        if (settingsState.fingerprintUnlock && biometricAvailable) {
+                            suppressAutoBiometricOnce = false
+                            promptFingerprintUnlock { unlockScreen() }
+                        } else {
+                            unlockScreen()
+                        }
+                    },
+                    onQuickDialer = {
+                        try {
+                            startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Exception) {
+                        }
+                    },
+                    onQuickCamera = {
+                        try {
+                            startActivity(
+                                Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: Exception) {
+                        }
+                    }
+                )
+            } else if (settingsPageState != null) {
+                SettingsScreen(
+                    settings = settingsState,
+                    apps = appsState,
+                    pinnedPackages = pinnedState,
+                    dockApps = dockApps,
+                    notificationPermissionGranted = notificationAccessGranted,
+                    locationPermissionGranted = locationPermissionGranted,
+                    isDefaultLauncher = isDefaultHomeGranted,
+                    biometricAvailable = biometricAvailable,
+                    initialPage = settingsPageState ?: "main",
+                    onUpdateSettings = { next ->
+                        val focusChanged = next.focusMode != settingsState.focusMode
+                        settingsState = next
+                        prefs.saveSettings(next)
+                        if (focusChanged) {
+                            appsState = repository.loadLaunchableApps(
+                                pinnedPackages = pinnedState,
+                                focusMode = next.focusMode
+                            )
+                        }
+                    },
+                    onTogglePinned = { pkg ->
+                        val updated = if (pinnedState.contains(pkg)) pinnedState - pkg else pinnedState + pkg
+                        pinnedState = updated
+                        prefs.savePinnedPackages(updated)
+                        appsState = repository.loadLaunchableApps(
+                            pinnedPackages = updated,
+                            focusMode = settingsState.focusMode
+                        )
+                    },
+                    onSwapDockSlot = { slotIndex, newPkg ->
+                        val limit = if (settingsState.dockCount <= 0) 4 else settingsState.dockCount
+                        val slots = dockApps.map { it.packageName }.toMutableList()
+                        while (slots.size < limit) {
+                            val nextApp = appsState.firstOrNull { a -> slots.none { it == a.packageName } }
+                                ?: break
+                            slots.add(nextApp.packageName)
+                        }
+                        if (slotIndex in slots.indices) {
+                            val existingIdx = slots.indexOf(newPkg)
+                            if (existingIdx >= 0 && existingIdx != slotIndex) {
+                                slots[existingIdx] = slots[slotIndex]
+                            }
+                            slots[slotIndex] = newPkg
+                            val next = settingsState.copy(dockPackages = slots.take(limit))
+                            settingsState = next
+                            prefs.saveSettings(next)
+                        }
+                        settingsPageState = null
+                    },
+                    onRequestWeatherGps = {
+                        if (weatherRepository.hasLocationPermission()) {
+                            val updated = settingsState.copy(weatherCity = "")
+                            settingsState = updated
+                            prefs.saveSettings(updated)
+                            weatherRefreshKey++
+                        } else {
+                            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        }
+                    },
+                    onRequestNotificationAccess = {
+                        NotificationStore.openPermissionSettings(this@MainActivity)
+                    },
+                    onOpenRestrictedSettings = {
+                        NotificationStore.openAppDetailsSettings(this@MainActivity)
+                    },
+                    onOpenDefaultHomeSettings = {
+                        requestDefaultHomeRole()
+                    },
+                    onOpenSecuritySettings = {
+                        openSettingsIntent(Settings.ACTION_SECURITY_SETTINGS)
+                    },
+                    onTestLock = {
+                        settingsPageState = null
+                        drawerOpenState = false
+                        lockErrorHint = null
+                        suppressAutoBiometricOnce = false
+                        isLockedState = true
+                        configureShowWhenLocked(true)
+                        mainHandler.postDelayed({ triggerFingerprintIfReady() }, 180L)
+                    },
+                    onClose = { settingsPageState = null }
+                )
+            } else {
+                LauncherScreen(
+                    apps = appsState,
+                    recentApps = recentApps,
+                    dockApps = dockApps,
+                    settings = settingsState,
+                    weather = effectiveWeather,
+                    notifications = NotificationStore.notifications,
+                    notificationPermissionGranted = notificationAccessGranted,
+                    isDrawerOpen = drawerOpenState,
+                    homeResetSignal = homeResetSignal,
+                    loadIcon = { pkg -> repository.getAppIcon(pkg) },
+                    onDrawerOpenChange = { drawerOpenState = it },
+                    onOpenSettings = { page ->
+                        drawerOpenState = false
+                        settingsPageState = page
+                    },
+                    onSwapDockSlot = { slotIndex -> settingsPageState = "swap:\$slotIndex" },
+                    onWeatherClick = { openSelectedWeatherApp() },
+                    onOpenNotification = { item -> openNotificationItem(item) },
+                    onDismissNotification = { key -> NotificationStore.dismiss(key) },
+                    onClearNotifications = { NotificationStore.clearDismissible() },
+                    onRequestNotificationAccess = {
+                        NotificationStore.openPermissionSettings(this@MainActivity)
+                    },
+                    onOpenRestrictedSettings = {
+                        NotificationStore.openAppDetailsSettings(this@MainActivity)
+                    },
+                    onLockNow = {
+                        drawerOpenState = false
+                        lockErrorHint = null
+                        suppressAutoBiometricOnce = false
+                        isLockedState = true
+                        configureShowWhenLocked(true)
+                        mainHandler.postDelayed({ triggerFingerprintIfReady() }, 180L)
+                    },
+                    onLaunchApp = { pkg ->
+                        drawerOpenState = false
+                        recentPackagesState = prefs.recordLaunch(pkg)
+                        repository.launchApp(pkg)
+                    }
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val isHomeGesture = intent.hasCategory(Intent.CATEGORY_HOME) || intent.action == Intent.ACTION_MAIN
+        if (isHomeGesture) {
+            settingsPageState = null
+            drawerOpenState = false
+            homeResetSignal++
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && isLockedState && settingsState.lockScreenEnabled) {
+            mainHandler.postDelayed({ triggerFingerprintIfReady() }, 120L)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val prevLocation = locationPermissionGranted
+        refreshPermissionStates()
+        if (notificationAccessGranted) {
+            NotificationStore.requestRebind(this)
+        }
+        if (!prevLocation && locationPermissionGranted) {
+            weatherRefreshKey++
+        }
+    }
+
+    private fun triggerFingerprintIfReady() {
+        val pm = getSystemService(PowerManager::class.java)
+        val interactive = pm?.isInteractive ?: true
+        if (
+            interactive &&
+            hasWindowFocus() &&
+            isLockedState &&
+            settingsState.lockScreenEnabled &&
+            settingsState.fingerprintUnlock &&
+            biometricAvailable &&
+            !biometricPromptInFlight &&
+            !suppressAutoBiometricOnce
+        ) {
+            promptFingerprintUnlock { unlockScreen() }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun configureShowWhenLocked(locked: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(locked)
+            setTurnScreenOn(locked)
+        } else {
+            if (locked) {
+                window.addFlags(
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                )
+            } else {
+                window.clearFlags(
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                )
+            }
+        }
+    }
+
+    private fun refreshPermissionStates() {
+        notificationAccessGranted = NotificationStore.isPermissionGranted(this)
+        locationPermissionGranted = weatherRepository.hasLocationPermission()
+        isDefaultHomeGranted = checkIsDefaultLauncher()
+        biometricAvailable = checkBiometricAvailable()
+    }
+
+    private fun checkIsDefaultLauncher(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = getSystemService(RoleManager::class.java)
+                if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                    return roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+                }
+            }
+            val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
+            val resolved = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            resolved?.activityInfo?.packageName == packageName
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun requestDefaultHomeRole() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = getSystemService(RoleManager::class.java)
+                if (roleManager != null &&
+                    roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                    !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+                ) {
+                    roleRequestLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                    return
+                }
+            }
+        } catch (_: Exception) {
+        }
+        openSettingsIntent(Settings.ACTION_HOME_SETTINGS)
+    }
+
+    private fun checkBiometricAvailable(): Boolean {
+        return try {
+            val manager = BiometricManager.from(this)
+            val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.BIOMETRIC_WEAK
+            manager.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun promptFingerprintUnlock(onUnlocked: () -> Unit) {
+        if (biometricPromptInFlight) return
+        try {
+            biometricPromptInFlight = true
+            val executor = ContextCompat.getMainExecutor(this)
+            val prompt = BiometricPrompt(
+                this,
+                executor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        super.onAuthenticationSucceeded(result)
+                        biometricPromptInFlight = false
+                        activeBiometricPrompt = null
+                        lockErrorHint = null
+                        onUnlocked()
+                    }
+
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        super.onAuthenticationError(errorCode, errString)
+                        biometricPromptInFlight = false
+                        activeBiometricPrompt = null
+                        if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
+                            errorCode == BiometricPrompt.ERROR_USER_CANCELED
+                        ) {
+                            suppressAutoBiometricOnce = true
+                            lockErrorHint = null
+                        } else if (errorCode != BiometricPrompt.ERROR_CANCELED) {
+                            lockErrorHint = errString.toString()
+                        }
+                    }
+
+                    override fun onAuthenticationFailed() {
+                        super.onAuthenticationFailed()
+                        lockErrorHint = "Huella no reconocida, intenta de nuevo"
+                    }
+                }
+            )
+            activeBiometricPrompt = prompt
+            val info = BiometricPrompt.PromptInfo.Builder()
+                .setTitle("${safeTitleKt}")
+                .setSubtitle("Toca el sensor lateral o lector de huella")
+                .setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.BIOMETRIC_WEAK
+                )
+                .setConfirmationRequired(false)
+                .setNegativeButtonText("Cancelar")
+                .build()
+            prompt.authenticate(info)
+        } catch (_: Exception) {
+            biometricPromptInFlight = false
+            activeBiometricPrompt = null
+            unlockScreen()
+        }
+    }
+
+    private fun unlockScreen() {
+        biometricPromptInFlight = false
+        suppressAutoBiometricOnce = false
+        try {
+            activeBiometricPrompt?.cancelAuthentication()
+        } catch (_: Exception) {
+        }
+        activeBiometricPrompt = null
+        isLockedState = false
+        lockErrorHint = null
+        configureShowWhenLocked(false)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val km = getSystemService(KeyguardManager::class.java)
+                if (km != null && km.isKeyguardLocked && !km.isKeyguardSecure) {
+                    km.requestDismissKeyguard(this, null)
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun openSettingsIntent(action: String) {
+        try {
+            startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            NotificationStore.openAppDetailsSettings(this)
+        }
+    }
+
+    private fun openSelectedWeatherApp() {
+        val candidates = listOf(
+            settingsState.weatherAppPackage,
+            "de.wetteronline.wetterapp",
+            "de.wetteronline.wetterapp.pro"
+        ).filter { it.isNotBlank() }.distinct()
+
+        for (pkg in candidates) {
+            try {
+                val intent = packageManager.getLaunchIntentForPackage(pkg)
+                if (intent != null) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                    return
+                }
+            } catch (_: Exception) {
+            }
+        }
+        settingsPageState = "main"
+    }
+
+    private fun openNotificationItem(item: AppNotificationItem) {
+        try {
+            val pi = item.contentIntent
+            if (pi != null) {
+                pi.send()
+                return
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            repository.launchApp(item.packageName)
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        mainHandler.removeCallbacksAndMessages(null)
+        try {
+            unregisterReceiver(systemReceiver)
+        } catch (_: Exception) {
+        }
+    }
+}
+`;
+
+  const rootBuildGradle = `plugins {
+    id("com.android.application") version "8.7.2" apply false
+    id("org.jetbrains.kotlin.android") version "2.0.20" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.0.20" apply false
+}
+`;
+
+  const settingsGradle = `pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "${pascalName}"
+include(":app")
+`;
+
+  const gradleProperties = `org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+kotlin.code.style=official
+android.nonTransitiveRClass=true
+`;
+
+  const proguardRules = `# Mantiene las clases del modelo y launcher intactas tras la minificación R8
+-keep class ${pkgId}.** { *; }
+`;
+
+  const githubWorkflowYml = `name: Compilar ${displayTitle} APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar código del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Configurar Android SDK 35
+        run: |
+          SDKMANAGER=$(find "\${ANDROID_HOME}/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Configurar Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Conservar firma debug entre compilaciones
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: ${pascalName.toLowerCase()}-debug-keystore-v1
+
+      - name: Compilar APK de prueba (Debug)
+        run: gradle assembleDebug --no-daemon
+
+      - name: Subir APK instalable
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${pascalName}-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+`;
+
+  const readmeMd = `# ${displayTitle} (Android)
+
+Launcher minimalista y ligero para Android escrito en **Kotlin + Jetpack Compose**, con sector de notificaciones reales, integración con Tiempo & Radar, selector de fuente meteorológica, iconos adaptados monocromáticos, modo claro/oscuro/E-Reader y dock intercambiable.
+
+## Opción 1: Compilar el APK en GitHub (sin instalar Android Studio)
+1. Crea un repositorio nuevo en GitHub y sube el contenido de esta carpeta (incluyendo \`.github/workflows/build-apk.yml\`).
+2. Ve a la pestaña **Actions** de tu repositorio y espera ~2 minutos a que termine el flujo **Compilar ${displayTitle} APK**.
+3. Descarga el artefacto **${pascalName}-debug**, pasa el \`app-debug.apk\` a tu teléfono Android e instálalo.
+
+## Opción 2: Compilar localmente en Android Studio
+1. Abre esta carpeta directamente en **Android Studio** (Koala o superior).
+2. Conecta tu teléfono por USB con **Depuración USB** activada y pulsa **Run**.
+3. En tu teléfono, ve a **Ajustes > Aplicaciones > Aplicaciones predeterminadas > App de inicio** y selecciona **${displayTitle}**.
+`;
+
+  return [
+    {
+      path: `app/src/main/java/${pkgPath}/ui/LauncherScreen.kt`,
+      title: 'LauncherScreen.kt',
+      language: 'kotlin',
+      description: 'Pantalla principal con reloj, clima (toca para Tiempo & Radar), sector de notificaciones, Fijadas + 3 Recientes y dock.',
+      content: screenKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/ui/SettingsScreen.kt`,
+      title: 'SettingsScreen.kt',
+      language: 'kotlin',
+      description: 'Menú de Opciones con selector de fuente meteorológica, app del clima, permisos de notificaciones, dock y tema.',
+      content: settingsScreenKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/ui/LockScreen.kt`,
+      title: 'LockScreen.kt',
+      language: 'kotlin',
+      description: 'Pantalla de bloqueo minimalista con clima y notificaciones reales.',
+      content: lockScreenKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/service/SendaNotificationListener.kt`,
+      title: 'SendaNotificationListener.kt',
+      language: 'kotlin',
+      description: 'Servicio NotificationListenerService para mostrar avisos reales y leer el clima desde Tiempo & Radar.',
+      content: notificationListenerKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/service/NotificationStore.kt`,
+      title: 'NotificationStore.kt',
+      language: 'kotlin',
+      description: 'Estado reactivo de notificaciones activas y acceso rápido a permisos de Android.',
+      content: notificationStoreKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/data/WeatherRepository.kt`,
+      title: 'WeatherRepository.kt',
+      language: 'kotlin',
+      description: 'Consulta Open-Meteo permitiendo elegir modelo (DWD ICON, ECMWF, NOAA GFS, MET Norway) por ciudad o GPS.',
+      content: weatherRepositoryKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/data/LauncherPrefs.kt`,
+      title: 'LauncherPrefs.kt',
+      language: 'kotlin',
+      description: 'Persistencia local de opciones, clima en caché, fijadas, dock y las últimas 3 recientes.',
+      content: prefsKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/data/AppRepository.kt`,
+      title: 'AppRepository.kt',
+      language: 'kotlin',
+      description: 'Carga aplicaciones instaladas, sus iconos en caché y gestiona el modo enfoque.',
+      content: repositoryKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/classifier/AutoCategorizer.kt`,
+      title: 'AutoCategorizer.kt',
+      language: 'kotlin',
+      description: 'Motor de clasificación automática en 4 niveles (overrides, prefijos, ApplicationInfo.category y palabras clave).',
+      content: categorizerKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/MainActivity.kt`,
+      title: 'MainActivity.kt',
+      language: 'kotlin',
+      description: 'Actividad HOME con carga de clima, lectura de notificaciones, permisos y dock intercambiable.',
+      content: mainActivityKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/model/AppInfo.kt`,
+      title: 'AppInfo.kt',
+      language: 'kotlin',
+      description: 'Modelos y enums de tema, letra, iconos, clima, notificaciones y configuración.',
+      content: appInfoKt,
+    },
+    {
+      path: 'app/src/main/AndroidManifest.xml',
+      title: 'AndroidManifest.xml',
+      language: 'xml',
+      description: 'Declara CATEGORY_HOME, icono adaptativo, permisos de red/ubicación y servicio de notificaciones.',
+      content: manifestXml,
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_launcher_foreground.xml',
+      title: 'ic_launcher_foreground.xml',
+      language: 'xml',
+      description: 'Emblema vectorial minimalista del icono del launcher.',
+      content: iconForegroundXml,
+    },
+    {
+      path: 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
+      title: 'ic_launcher.xml',
+      language: 'xml',
+      description: 'Icono adaptativo principal de Android.',
+      content: adaptiveIconXml,
+    },
+    {
+      path: 'app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml',
+      title: 'ic_launcher_round.xml',
+      language: 'xml',
+      description: 'Icono adaptativo redondo de Android.',
+      content: adaptiveIconXml,
+    },
+    {
+      path: 'app/src/main/res/values/colors.xml',
+      title: 'colors.xml',
+      language: 'xml',
+      description: 'Color de fondo del icono adaptativo.',
+      content: colorsXml,
+    },
+    {
+      path: '.github/workflows/build-apk.yml',
+      title: 'build-apk.yml (GitHub)',
+      language: 'yaml',
+      description: 'Flujo de GitHub Actions que compila el APK en la nube automáticamente.',
+      content: githubWorkflowYml,
+    },
+    {
+      path: 'app/build.gradle.kts',
+      title: 'app/build.gradle.kts',
+      language: 'gradle',
+      description: 'Configuración de compilación del módulo app con Compose BOM y minificación R8.',
+      content: gradleFile,
+    },
+    {
+      path: 'build.gradle.kts',
+      title: 'build.gradle.kts',
+      language: 'gradle',
+      description: 'Archivo Gradle raíz del proyecto Android.',
+      content: rootBuildGradle,
+    },
+    {
+      path: 'settings.gradle.kts',
+      title: 'settings.gradle.kts',
+      language: 'gradle',
+      description: 'Repositorios de Google/Maven y definición del módulo :app.',
+      content: settingsGradle,
+    },
+    {
+      path: 'gradle.properties',
+      title: 'gradle.properties',
+      language: 'properties',
+      description: 'Opciones de memoria JVM y AndroidX para Gradle.',
+      content: gradleProperties,
+    },
+    {
+      path: 'app/proguard-rules.pro',
+      title: 'proguard-rules.pro',
+      language: 'properties',
+      description: 'Reglas de minificación R8 para mantener el APK compacto.',
+      content: proguardRules,
+    },
+    {
+      path: 'README.md',
+      title: 'README.md',
+      language: 'markdown',
+      description: 'Guía rápida para compilar el APK en GitHub Actions o Android Studio.',
+      content: readmeMd,
+    },
+  ];
+}
+
+function toKotlinEnum(cat: string): string {
+  return cat
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase();
+}

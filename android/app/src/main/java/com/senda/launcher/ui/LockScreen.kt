@@ -1,0 +1,454 @@
+package com.senda.launcher.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.senda.launcher.model.AppNotificationItem
+import com.senda.launcher.model.ClockScaleMode
+import com.senda.launcher.model.LauncherThemeMode
+import com.senda.launcher.model.WeatherInfo
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@Composable
+fun LockScreen(
+    theme: LauncherThemeMode,
+    clockScale: ClockScaleMode,
+    weather: WeatherInfo?,
+    showWeather: Boolean,
+    weatherFahrenheit: Boolean,
+    notifications: List<AppNotificationItem>,
+    notificationPermissionGranted: Boolean,
+    fingerprintEnabled: Boolean,
+    fingerprintHint: String?,
+    onOpenNotification: (AppNotificationItem) -> Unit,
+    onRequestNotificationAccess: () -> Unit,
+    onFingerprintUnlock: () -> Unit,
+    onUnlock: () -> Unit,
+    onQuickDialer: () -> Unit,
+    onQuickCamera: () -> Unit
+) {
+    val (bgColor, surfaceColor, fgColor, mutedColor) = when (theme) {
+        LauncherThemeMode.CLARO -> listOf(Color(0xFFF7F7F3), Color(0xFFFFFFFF), Color(0xFF18181B), Color(0xFF71717A))
+        LauncherThemeMode.PIZARRA -> listOf(Color(0xFF111317), Color(0xFF1B1E24), Color(0xFFF4F4F5), Color(0xFF94A3B8))
+        LauncherThemeMode.EREADER -> listOf(Color(0xFFF0EEE6), Color(0xFFEAE6D9), Color(0xFF1D1C18), Color(0xFF5C584C))
+        LauncherThemeMode.AMOLED -> listOf(Color(0xFF000000), Color(0xFF0E0E10), Color(0xFFF4F4F5), Color(0xFF71717A))
+    }
+    val fontFamily = if (theme == LauncherThemeMode.EREADER) FontFamily.Serif else FontFamily.SansSerif
+    val warmthTint = Color(0xFFD99B3A).copy(alpha = if (theme == LauncherThemeMode.EREADER) 0.11f else 0f)
+
+    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val dateFormat = remember { SimpleDateFormat("EEEE, d MMMM", Locale("es")) }
+    val now = remember { Date() }
+    var showAllNotifications by remember { mutableStateOf(false) }
+    var swipeUpAccumulator by remember { mutableFloatStateOf(0f) }
+    val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgColor)
+            .pointerInput(fingerprintEnabled) {
+                detectVerticalDragGestures(
+                    onDragStart = { swipeUpAccumulator = 0f },
+                    onDragEnd = { swipeUpAccumulator = 0f },
+                    onDragCancel = { swipeUpAccumulator = 0f },
+                    onVerticalDrag = { _, dragAmount ->
+                        if (dragAmount < 0f) {
+                            swipeUpAccumulator += -dragAmount
+                            if (swipeUpAccumulator >= swipeThresholdPx) {
+                                swipeUpAccumulator = 0f
+                                if (fingerprintEnabled) onFingerprintUnlock() else onUnlock()
+                            }
+                        }
+                    }
+                )
+            }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier.padding(top = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = timeFormat.format(now),
+                    color = fgColor,
+                    fontSize = clockScale.lockSp.sp,
+                    lineHeight = (clockScale.lockSp + 4).sp,
+                    fontFamily = fontFamily,
+                    fontWeight = FontWeight.Light
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = dateFormat.format(now).replaceFirstChar { it.uppercase() },
+                    color = mutedColor,
+                    fontSize = 14.sp,
+                    fontFamily = fontFamily
+                )
+                if (showWeather && weather != null) {
+                    val temp = if (weatherFahrenheit) {
+                        (weather.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt()
+                    } else {
+                        weather.tempCelsius
+                    }
+                    val unit = if (weatherFahrenheit) "°F" else "°C"
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        WeatherStatusIcon(
+                            condition = weather.condition,
+                            tint = fgColor.copy(alpha = 0.85f),
+                            size = 16.dp
+                        )
+                        Text(
+                            text = "$temp$unit · ${weather.condition} · ${weather.city}",
+                            color = mutedColor,
+                            fontSize = 13.sp,
+                            fontFamily = fontFamily
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Menos pantalla, más foco",
+                    color = mutedColor,
+                    fontSize = 12.sp,
+                    fontFamily = fontFamily,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(vertical = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!notificationPermissionGranted) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(surfaceColor)
+                            .border(1.dp, mutedColor.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
+                            .clickable(onClick = onRequestNotificationAccess)
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Notificaciones en bloqueo",
+                            color = fgColor,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = fontFamily
+                        )
+                        Text(
+                            text = "Tocá para activar el acceso a notificaciones",
+                            color = mutedColor,
+                            fontSize = 13.sp,
+                            fontFamily = fontFamily
+                        )
+                    }
+                } else if (notifications.isEmpty()) {
+                    Text(
+                        text = "Sin notificaciones pendientes",
+                        color = mutedColor,
+                        fontSize = 13.sp,
+                        fontFamily = fontFamily,
+                        textAlign = TextAlign.Center
+                    )
+                } else {
+                    val visibleList = if (showAllNotifications) notifications else notifications.take(2)
+                    val remaining = (notifications.size - visibleList.size).coerceAtLeast(0)
+                    val isFeatured = notifications.size == 1
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Notificaciones · ${notifications.size}",
+                                color = mutedColor,
+                                fontSize = 12.sp,
+                                fontFamily = fontFamily
+                            )
+                            if (notifications.size > 2) {
+                                Text(
+                                    text = if (showAllNotifications) "Ver menos" else "Ver todas",
+                                    color = fgColor.copy(alpha = 0.85f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = fontFamily,
+                                    modifier = Modifier
+                                        .clickable { showAllNotifications = !showAllNotifications }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        visibleList.forEach { notif ->
+                            val timeLabel = remember(notif.postTime) {
+                                timeFormat.format(Date(notif.postTime))
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(surfaceColor)
+                                    .border(1.dp, mutedColor.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
+                                    .clickable { onOpenNotification(notif) }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(fgColor.copy(alpha = 0.1f))
+                                                .border(1.dp, mutedColor.copy(alpha = 0.22f), RoundedCornerShape(6.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = notif.appLabel.take(1).uppercase(),
+                                                color = fgColor,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = fontFamily
+                                            )
+                                        }
+                                        Text(
+                                            text = notif.appLabel,
+                                            color = mutedColor,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            fontFamily = fontFamily,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = timeLabel,
+                                        color = mutedColor.copy(alpha = 0.85f),
+                                        fontSize = 12.sp,
+                                        fontFamily = fontFamily,
+                                        modifier = Modifier.padding(start = 8.dp)
+                                    )
+                                }
+
+                                Text(
+                                    text = notif.title,
+                                    color = fgColor,
+                                    fontSize = if (isFeatured) 17.sp else 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = fontFamily,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
+                                if (notif.text.isNotEmpty()) {
+                                    Text(
+                                        text = notif.text,
+                                        color = fgColor.copy(alpha = 0.82f),
+                                        fontSize = if (isFeatured) 15.sp else 14.sp,
+                                        lineHeight = if (isFeatured) 21.sp else 20.sp,
+                                        fontFamily = fontFamily,
+                                        maxLines = if (isFeatured) 3 else 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!showAllNotifications && remaining > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(surfaceColor)
+                                    .border(1.dp, mutedColor.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                                    .clickable { showAllNotifications = true }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (remaining == 1) "+ 1 notificación más" else "+ $remaining notificaciones más",
+                                    color = mutedColor,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = fontFamily
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val hintText = when {
+                    !fingerprintHint.isNullOrBlank() -> fingerprintHint
+                    fingerprintEnabled -> "Toca el sensor lateral o pulsa Huella"
+                    else -> "Desliza hacia arriba o pulsa Desbloquear"
+                }
+                Text(
+                    text = hintText,
+                    color = mutedColor,
+                    fontSize = 12.sp,
+                    fontFamily = fontFamily,
+                    textAlign = TextAlign.Center
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Teléfono",
+                        color = mutedColor,
+                        fontSize = 13.sp,
+                        fontFamily = fontFamily,
+                        modifier = Modifier.clickable(onClick = onQuickDialer).padding(12.dp)
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .background(surfaceColor, RoundedCornerShape(18.dp))
+                            .border(1.dp, mutedColor.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                            .clickable(onClick = if (fingerprintEnabled) onFingerprintUnlock else onUnlock)
+                            .padding(horizontal = 22.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (fingerprintEnabled) {
+                            FingerprintGlyph(tint = fgColor)
+                        }
+                        Text(
+                            text = if (fingerprintEnabled) "Huella · Desbloquear" else "Desbloquear",
+                            color = fgColor,
+                            fontSize = 13.sp,
+                            fontFamily = fontFamily
+                        )
+                    }
+
+                    Text(
+                        text = "Cámara",
+                        color = mutedColor,
+                        fontSize = 13.sp,
+                        fontFamily = fontFamily,
+                        modifier = Modifier.clickable(onClick = onQuickCamera).padding(12.dp)
+                    )
+                }
+            }
+        }
+
+        if (theme == LauncherThemeMode.EREADER) {
+            Box(modifier = Modifier.fillMaxSize().background(warmthTint))
+        }
+    }
+}
+
+@Composable
+private fun FingerprintGlyph(tint: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 2.2f
+        drawArc(
+            color = tint,
+            startAngle = 195f,
+            sweepAngle = 150f,
+            useCenter = false,
+            topLeft = Offset(w * 0.14f, h * 0.10f),
+            size = Size(w * 0.72f, h * 0.72f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = tint,
+            startAngle = 185f,
+            sweepAngle = 175f,
+            useCenter = false,
+            topLeft = Offset(w * 0.27f, h * 0.24f),
+            size = Size(w * 0.46f, h * 0.46f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = tint,
+            startAngle = 180f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(w * 0.40f, h * 0.38f),
+            size = Size(w * 0.20f, h * 0.26f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.50f, h * 0.50f),
+            end = Offset(w * 0.50f, h * 0.88f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+    }
+}

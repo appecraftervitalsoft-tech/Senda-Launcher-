@@ -1,0 +1,123 @@
+package com.senda.launcher.data
+
+import android.content.Context
+import com.senda.launcher.model.ClockScaleMode
+import com.senda.launcher.model.FontScaleMode
+import com.senda.launcher.model.IconStyleMode
+import com.senda.launcher.model.LauncherSettings
+import com.senda.launcher.model.LauncherThemeMode
+import com.senda.launcher.model.WeatherInfo
+import com.senda.launcher.model.WeatherSourceMode
+
+class LauncherPrefs(context: Context) {
+
+    private val prefs = context.getSharedPreferences("senda_launcher_prefs", Context.MODE_PRIVATE)
+
+    fun loadSettings(): LauncherSettings {
+        val themeName = prefs.getString("theme", LauncherThemeMode.AMOLED.name) ?: LauncherThemeMode.AMOLED.name
+        val fontName = prefs.getString("font_scale", FontScaleMode.GRANDE.name) ?: FontScaleMode.GRANDE.name
+        val clockName = prefs.getString("clock_scale", ClockScaleMode.MEDIANO.name) ?: ClockScaleMode.MEDIANO.name
+        val iconName = prefs.getString("icon_style", IconStyleMode.ADAPTADO.name) ?: IconStyleMode.ADAPTADO.name
+        val sourceName = prefs.getString("weather_source", WeatherSourceMode.AUTO.name) ?: WeatherSourceMode.AUTO.name
+
+        val theme = LauncherThemeMode.entries.firstOrNull { it.name == themeName } ?: LauncherThemeMode.AMOLED
+        val fontScale = FontScaleMode.entries.firstOrNull { it.name == fontName } ?: FontScaleMode.GRANDE
+        val clockScale = ClockScaleMode.entries.firstOrNull { it.name == clockName } ?: ClockScaleMode.MEDIANO
+        val iconStyle = IconStyleMode.entries.firstOrNull { it.name == iconName } ?: IconStyleMode.ADAPTADO
+        val weatherSource = WeatherSourceMode.entries.firstOrNull { it.name == sourceName } ?: WeatherSourceMode.AUTO
+
+        val dockRaw = prefs.getString("dock_packages", "") ?: ""
+        val dockList = dockRaw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+
+        return LauncherSettings(
+            theme = theme,
+            fontScale = fontScale,
+            clockScale = clockScale,
+            iconStyle = iconStyle,
+            dockCount = prefs.getInt("dock_count", 4),
+            dockPackages = dockList,
+            showRecents = prefs.getBoolean("show_recents", true),
+            showNotificationsPanel = prefs.getBoolean("show_notifications_panel", true),
+            focusMode = prefs.getBoolean("focus_mode", false),
+            lockScreenEnabled = prefs.getBoolean("lock_enabled", true),
+            fingerprintUnlock = prefs.getBoolean("fingerprint_unlock", true),
+            showWeather = prefs.getBoolean("show_weather", true),
+            weatherCity = prefs.getString("weather_city", "") ?: "",
+            weatherFahrenheit = prefs.getBoolean("weather_fahrenheit", false),
+            weatherSource = weatherSource,
+            weatherAppPackage = prefs.getString("weather_app_package", "de.wetteronline.wetterapp")
+                ?: "de.wetteronline.wetterapp"
+        )
+    }
+
+    fun saveSettings(settings: LauncherSettings) {
+        prefs.edit()
+            .putString("theme", settings.theme.name)
+            .putString("font_scale", settings.fontScale.name)
+            .putString("clock_scale", settings.clockScale.name)
+            .putString("icon_style", settings.iconStyle.name)
+            .putInt("dock_count", settings.dockCount)
+            .putString("dock_packages", settings.dockPackages.joinToString("|"))
+            .putBoolean("show_recents", settings.showRecents)
+            .putBoolean("show_notifications_panel", settings.showNotificationsPanel)
+            .putBoolean("focus_mode", settings.focusMode)
+            .putBoolean("lock_enabled", settings.lockScreenEnabled)
+            .putBoolean("fingerprint_unlock", settings.fingerprintUnlock)
+            .putBoolean("show_weather", settings.showWeather)
+            .putString("weather_city", settings.weatherCity)
+            .putBoolean("weather_fahrenheit", settings.weatherFahrenheit)
+            .putString("weather_source", settings.weatherSource.name)
+            .putString("weather_app_package", settings.weatherAppPackage)
+            .apply()
+    }
+
+    fun loadPinnedPackages(): Set<String> {
+        val saved = prefs.getStringSet("pinned_packages", null)
+        return saved ?: setOf(
+            "com.google.android.dialer",
+            "com.whatsapp",
+            "notion.id",
+            "com.google.android.calendar",
+            "com.spotify.music",
+            "com.android.camera2"
+        )
+    }
+
+    fun savePinnedPackages(packages: Set<String>) {
+        prefs.edit().putStringSet("pinned_packages", packages).apply()
+    }
+
+    fun loadRecentPackages(): List<String> {
+        val raw = prefs.getString("recent_packages", "") ?: ""
+        return raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun recordLaunch(packageName: String): List<String> {
+        val current = loadRecentPackages().filter { it != packageName }
+        val updated = (listOf(packageName) + current).take(3)
+        prefs.edit().putString("recent_packages", updated.joinToString("|")).apply()
+        return updated
+    }
+
+    fun loadCachedWeather(): WeatherInfo? {
+        if (!prefs.contains("wx_temp")) return null
+        val condition = prefs.getString("wx_cond", null) ?: return null
+        val city = prefs.getString("wx_city", null) ?: return null
+        val ts = prefs.getLong("wx_ts", 0L)
+        return WeatherInfo(
+            tempCelsius = prefs.getInt("wx_temp", 20),
+            condition = condition,
+            city = city,
+            updatedAtMillis = ts
+        )
+    }
+
+    fun saveCachedWeather(info: WeatherInfo) {
+        prefs.edit()
+            .putInt("wx_temp", info.tempCelsius)
+            .putString("wx_cond", info.condition)
+            .putString("wx_city", info.city)
+            .putLong("wx_ts", info.updatedAtMillis)
+            .apply()
+    }
+}
