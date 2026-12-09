@@ -91,6 +91,12 @@ data class WeatherInfo(
     val tempMaxCelsius: Int? = null
 )
 
+data class AppCardItem(
+    val id: String,
+    val title: String,
+    val packageNames: List<String>
+)
+
 data class AppNotificationItem(
     val key: String,
     val packageName: String,
@@ -108,6 +114,7 @@ data class LauncherSettings(
     val iconStyle: IconStyleMode = IconStyleMode.ADAPTADO,
     val dockCount: Int = 4,
     val dockPackages: List<String> = emptyList(),
+    val drawerViewMode: String = "categories",
     val showRecents: Boolean = true,
     val showNotificationsPanel: Boolean = true,
     val focusMode: Boolean = false,

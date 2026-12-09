@@ -1,6 +1,7 @@
 package com.senda.launcher.data
 
 import android.content.Context
+import com.senda.launcher.model.AppCardItem
 import com.senda.launcher.model.ClockScaleMode
 import com.senda.launcher.model.FontScaleMode
 import com.senda.launcher.model.IconStyleMode
@@ -34,6 +35,8 @@ class LauncherPrefs(context: Context) {
 
         val dockRaw = prefs.getString("dock_packages", "") ?: ""
         val dockList = dockRaw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+        val drawerModeRaw = prefs.getString("drawer_view_mode", "categories") ?: "categories"
+        val drawerViewMode = if (drawerModeRaw in listOf("categories", "az", "cards")) drawerModeRaw else "categories"
 
         return LauncherSettings(
             theme = theme,
@@ -42,6 +45,7 @@ class LauncherPrefs(context: Context) {
             iconStyle = iconStyle,
             dockCount = prefs.getInt("dock_count", 4),
             dockPackages = dockList,
+            drawerViewMode = drawerViewMode,
             showRecents = prefs.getBoolean("show_recents", true),
             showNotificationsPanel = prefs.getBoolean("show_notifications_panel", true),
             focusMode = prefs.getBoolean("focus_mode", false),
@@ -67,6 +71,7 @@ class LauncherPrefs(context: Context) {
             .putString("icon_style", settings.iconStyle.name)
             .putInt("dock_count", settings.dockCount)
             .putString("dock_packages", settings.dockPackages.joinToString("|"))
+            .putString("drawer_view_mode", settings.drawerViewMode)
             .putBoolean("show_recents", settings.showRecents)
             .putBoolean("show_notifications_panel", settings.showNotificationsPanel)
             .putBoolean("focus_mode", settings.focusMode)
@@ -195,5 +200,46 @@ class LauncherPrefs(context: Context) {
             )
         }
         prefs.edit().putString("web_shortcuts_json", arr.toString()).apply()
+    }
+
+    fun loadAppCards(): List<AppCardItem> {
+        val raw = prefs.getString("app_cards_json", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val result = mutableListOf<AppCardItem>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id").trim()
+                val title = obj.optString("title").trim()
+                val pkgsJson = obj.optJSONArray("packageNames") ?: JSONArray()
+                val pkgs = mutableListOf<String>()
+                for (j in 0 until pkgsJson.length()) {
+                    val pkg = pkgsJson.optString(j).trim()
+                    if (pkg.isNotEmpty()) pkgs.add(pkg)
+                }
+                if (id.isNotEmpty() && title.isNotEmpty()) {
+                    result.add(AppCardItem(id = id, title = title, packageNames = pkgs))
+                }
+            }
+            result
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveAppCards(cards: List<AppCardItem>) {
+        val arr = JSONArray()
+        cards.forEach { card ->
+            val pkgArr = JSONArray()
+            card.packageNames.forEach { pkgArr.put(it) }
+            arr.put(
+                JSONObject().apply {
+                    put("id", card.id)
+                    put("title", card.title)
+                    put("packageNames", pkgArr)
+                }
+            )
+        }
+        prefs.edit().putString("app_cards_json", arr.toString()).apply()
     }
 }

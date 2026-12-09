@@ -59,6 +59,14 @@ export interface CategoryRule {
   description: string;
 }
 
+export type DrawerViewMode = 'categories' | 'az' | 'cards';
+
+export interface AppCard {
+  id: string;
+  title: string;
+  packageNames: string[];
+}
+
 export interface LauncherConfig {
   launcherName: string;
   theme: LauncherTheme;
@@ -68,6 +76,8 @@ export interface LauncherConfig {
   iconStyle: IconStyleOption;
   dockCount: 0 | 3 | 4 | 5;
   dockPackageNames: string[];
+  drawerViewMode: DrawerViewMode;
+  appCards: AppCard[];
   showRecents: boolean;
   showNotificationsPanel: boolean;
   showCategoryCounts: boolean;

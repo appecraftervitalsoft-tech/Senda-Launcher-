@@ -30,6 +30,7 @@ import androidx.fragment.app.FragmentActivity
 import com.senda.launcher.data.AppRepository
 import com.senda.launcher.data.LauncherPrefs
 import com.senda.launcher.data.WeatherRepository
+import com.senda.launcher.model.AppCardItem
 import com.senda.launcher.model.AppNotificationItem
 import com.senda.launcher.model.InstalledApp
 import com.senda.launcher.model.LauncherSettings
@@ -69,6 +70,7 @@ class MainActivity : FragmentActivity() {
     private var lockErrorHint by mutableStateOf<String?>(null)
     private var locationPermissionHint by mutableStateOf<String?>(null)
     private var webShortcutsState by mutableStateOf<List<SavedWebShortcut>>(emptyList())
+    private var appCardsState by mutableStateOf<List<AppCardItem>>(emptyList())
 
     companion object {
         private const val REQUEST_CODE_LOCATION = 401
@@ -133,6 +135,7 @@ class MainActivity : FragmentActivity() {
         recentPackagesState = prefs.loadRecentPackages()
         weatherState = prefs.loadCachedWeather()
         webShortcutsState = prefs.loadWebShortcuts()
+        appCardsState = prefs.loadAppCards()
         refreshPermissionStates()
         reloadAppsList()
         handleIncomingShortcutIntent(intent)
@@ -374,6 +377,7 @@ class MainActivity : FragmentActivity() {
                     apps = appsState,
                     recentApps = recentApps,
                     dockApps = dockApps,
+                    appCards = appCardsState,
                     settings = settingsState,
                     weather = effectiveWeather,
                     notifications = NotificationStore.notifications,
@@ -382,6 +386,26 @@ class MainActivity : FragmentActivity() {
                     homeResetSignal = homeResetSignal,
                     loadIcon = { pkg -> repository.getAppIcon(pkg) },
                     onDrawerOpenChange = { drawerOpenState = it },
+                    onDrawerModeChange = { mode ->
+                        val next = settingsState.copy(drawerViewMode = mode)
+                        settingsState = next
+                        prefs.saveSettings(next)
+                    },
+                    onSaveAppCard = { card ->
+                        val existingIdx = appCardsState.indexOfFirst { it.id == card.id }
+                        val updated = if (existingIdx >= 0) {
+                            appCardsState.toMutableList().apply { set(existingIdx, card) }
+                        } else {
+                            appCardsState + card
+                        }
+                        appCardsState = updated
+                        prefs.saveAppCards(updated)
+                    },
+                    onDeleteAppCard = { cardId ->
+                        val updated = appCardsState.filterNot { it.id == cardId }
+                        appCardsState = updated
+                        prefs.saveAppCards(updated)
+                    },
                     onOpenSettings = { page ->
                         drawerOpenState = false
                         settingsPageState = page

@@ -52,9 +52,14 @@ fun SettingsScreen(
     onClose: () -> Unit
 ) {
     var page by remember(initialPage) { mutableStateOf(initialPage) }
+    var pickerQuery by remember(initialPage) { mutableStateOf("") }
     var cityInput by remember(settings.weatherCity) { mutableStateOf(settings.weatherCity) }
     var webAppTitle by remember { mutableStateOf("") }
     var webAppUrl by remember { mutableStateOf("") }
+
+    LaunchedEffect(page) {
+        pickerQuery = ""
+    }
 
     val (bgColor, surfaceColor, fgColor, mutedColor) = when (settings.theme) {
         LauncherThemeMode.CLARO -> listOf(Color(0xFFF7F7F3), Color(0xFFFFFFFF), Color(0xFF18181B), Color(0xFF71717A))
@@ -114,11 +119,63 @@ fun SettingsScreen(
         val orderedApps = remember(apps, pinnedPackages) {
             apps.sortedByDescending { pinnedPackages.contains(it.packageName) || it.isPinned }
         }
+        val filteredOrderedApps = remember(orderedApps, pickerQuery) {
+            if (pickerQuery.isBlank()) {
+                orderedApps
+            } else {
+                orderedApps.filter {
+                    it.label.contains(pickerQuery, ignoreCase = true) ||
+                        it.category.labelEs.contains(pickerQuery, ignoreCase = true) ||
+                        it.packageName.contains(pickerQuery, ignoreCase = true)
+                }
+            }
+        }
+
+        if (swapSlotIndex != null || page == "weather_app" || page == "pinned" || page == "dock") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 4.dp)
+                    .background(surfaceColor, RoundedCornerShape(12.dp))
+                    .border(1.dp, mutedColor.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    if (pickerQuery.isEmpty()) {
+                        Text(
+                            text = "Buscar aplicación...",
+                            color = mutedColor,
+                            fontSize = 14.sp,
+                            fontFamily = fontFamily
+                        )
+                    }
+                    BasicTextField(
+                        value = pickerQuery,
+                        onValueChange = { pickerQuery = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = fgColor, fontSize = 14.sp, fontFamily = fontFamily),
+                        cursorBrush = SolidColor(fgColor),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (pickerQuery.isNotEmpty()) {
+                    Text(
+                        text = "×",
+                        color = mutedColor,
+                        fontSize = 16.sp,
+                        modifier = Modifier
+                            .clickable { pickerQuery = "" }
+                            .padding(start = 8.dp)
+                    )
+                }
+            }
+        }
 
         if (swapSlotIndex != null) {
             val currentPkg = dockApps.getOrNull(swapSlotIndex)?.packageName
-            LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(orderedApps, key = { "swap_${it.packageName}" }) { app ->
+            LazyColumn(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
+                items(filteredOrderedApps, key = { "swap_${it.packageName}" }) { app ->
                     val isCurrent = app.packageName == currentPkg
                     Row(
                         modifier = Modifier
@@ -145,8 +202,8 @@ fun SettingsScreen(
                 }
             }
         } else if (page == "weather_app") {
-            LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(orderedApps, key = { "wx_${it.packageName}" }) { app ->
+            LazyColumn(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
+                items(filteredOrderedApps, key = { "wx_${it.packageName}" }) { app ->
                     val isSelected = app.packageName == settings.weatherAppPackage
                     Row(
                         modifier = Modifier
@@ -176,8 +233,8 @@ fun SettingsScreen(
                 }
             }
         } else if (page == "pinned") {
-            LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(orderedApps, key = { it.packageName }) { app ->
+            LazyColumn(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
+                items(filteredOrderedApps, key = { it.packageName }) { app ->
                     val isPinned = pinnedPackages.contains(app.packageName)
                     Row(
                         modifier = Modifier
@@ -202,8 +259,8 @@ fun SettingsScreen(
                 }
             }
         } else if (page == "dock") {
-            LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(orderedApps, key = { it.packageName }) { app ->
+            LazyColumn(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
+                items(filteredOrderedApps, key = { it.packageName }) { app ->
                     val inDock = settings.dockPackages.contains(app.packageName)
                     Row(
                         modifier = Modifier

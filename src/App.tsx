@@ -34,6 +34,8 @@ const DEFAULT_CONFIG: LauncherConfig = {
     'com.spotify.music',
     'com.android.camera2',
   ],
+  drawerViewMode: 'categories',
+  appCards: [],
   showRecents: true,
   showNotificationsPanel: true,
   showCategoryCounts: true,
