@@ -82,7 +82,7 @@ class WeatherRepository(private val context: Context) {
                 tempMinCelsius = tempMinC,
                 tempMaxCelsius = tempMaxC
             )
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -115,7 +115,7 @@ class WeatherRepository(private val context: Context) {
                 }
             }
             best
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -127,7 +127,7 @@ class WeatherRepository(private val context: Context) {
             val list = geocoder.getFromLocation(lat, lon, 1)
             val addr = list?.firstOrNull()
             addr?.locality ?: addr?.subAdminArea ?: addr?.adminArea
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }

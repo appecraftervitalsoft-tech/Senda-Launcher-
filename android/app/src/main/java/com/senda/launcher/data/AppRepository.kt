@@ -33,7 +33,7 @@ class AppRepository(private val context: Context) {
         val ownPackage = context.packageName
         val launcherApps = try {
             context.getSystemService(LauncherApps::class.java)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
 
@@ -43,22 +43,25 @@ class AppRepository(private val context: Context) {
         try {
             val activityInfos = launcherApps?.getActivityList(null, Process.myUserHandle()).orEmpty()
             for (lai in activityInfos) {
-                val appInfo = lai.applicationInfo
-                val pkg = appInfo.packageName
-                if (pkg == ownPackage || appMap.containsKey(pkg)) continue
-                val label = lai.label?.toString()?.trim().takeUnless { it.isNullOrEmpty() } ?: pkg
-                val (category, reason) = AutoCategorizer.classify(label, appInfo)
-                val hideInFocus = focusMode && (category.name == "SOCIAL" || category.name == "JUEGOS")
-                appMap[pkg] = InstalledApp(
-                    label = label,
-                    packageName = pkg,
-                    category = category,
-                    matchReason = reason,
-                    isPinned = pinnedPackages.contains(pkg),
-                    isHidden = hideInFocus
-                )
+                try {
+                    val appInfo = lai?.applicationInfo ?: continue
+                    val pkg = appInfo.packageName ?: continue
+                    if (pkg == ownPackage || pkg.isBlank() || appMap.containsKey(pkg)) continue
+                    val label = lai.label?.toString()?.trim().takeUnless { it.isNullOrEmpty() } ?: pkg
+                    val (category, reason) = AutoCategorizer.classify(label, appInfo)
+                    val hideInFocus = focusMode && (category.name == "SOCIAL" || category.name == "JUEGOS")
+                    appMap[pkg] = InstalledApp(
+                        label = label,
+                        packageName = pkg,
+                        category = category,
+                        matchReason = reason,
+                        isPinned = pinnedPackages.contains(pkg),
+                        isHidden = hideInFocus
+                    )
+                } catch (_: Throwable) {
+                }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
 
         // 2) Respaldo con PackageManager.queryIntentActivities para WebAPKs o launchers alternativos
@@ -68,21 +71,26 @@ class AppRepository(private val context: Context) {
             }
             val resolveInfos = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
             for (info in resolveInfos) {
-                val pkg = info.activityInfo.packageName
-                if (pkg == ownPackage || appMap.containsKey(pkg)) continue
-                val label = info.loadLabel(pm).toString()
-                val (category, reason) = AutoCategorizer.classify(label, info.activityInfo.applicationInfo)
-                val hideInFocus = focusMode && (category.name == "SOCIAL" || category.name == "JUEGOS")
-                appMap[pkg] = InstalledApp(
-                    label = label,
-                    packageName = pkg,
-                    category = category,
-                    matchReason = reason,
-                    isPinned = pinnedPackages.contains(pkg),
-                    isHidden = hideInFocus
-                )
+                try {
+                    val activityInfo = info?.activityInfo ?: continue
+                    val appInfo = activityInfo.applicationInfo ?: continue
+                    val pkg = activityInfo.packageName ?: continue
+                    if (pkg == ownPackage || pkg.isBlank() || appMap.containsKey(pkg)) continue
+                    val label = info.loadLabel(pm)?.toString()?.trim().takeUnless { it.isNullOrEmpty() } ?: pkg
+                    val (category, reason) = AutoCategorizer.classify(label, appInfo)
+                    val hideInFocus = focusMode && (category.name == "SOCIAL" || category.name == "JUEGOS")
+                    appMap[pkg] = InstalledApp(
+                        label = label,
+                        packageName = pkg,
+                        category = category,
+                        matchReason = reason,
+                        isPinned = pinnedPackages.contains(pkg),
+                        isHidden = hideInFocus
+                    )
+                } catch (_: Throwable) {
+                }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
 
         // 3) Accesos directos fijados de Android (PWA / Chrome / Edge / Brave) cuando Senda es el launcher activo
@@ -94,31 +102,36 @@ class AppRepository(private val context: Context) {
                 }
                 val pinnedShortcuts = launcherApps.getShortcuts(query, Process.myUserHandle()).orEmpty()
                 for (sc in pinnedShortcuts) {
-                    val key = "shortcut:${sc.`package`}:${sc.id}"
-                    shortcutInfoMap[key] = sc
-                    if (!appMap.containsKey(key)) {
-                        val label = (sc.shortLabel ?: sc.longLabel ?: sc.`package`).toString().trim()
-                        if (label.isNotEmpty()) {
-                            appMap[key] = InstalledApp(
-                                label = label,
-                                packageName = key,
-                                category = AppCategory.UTILIDADES,
-                                matchReason = "Acceso web / navegador",
-                                isPinned = pinnedPackages.contains(key),
-                                isHidden = false,
-                                shortcutPackage = sc.`package`,
-                                shortcutId = sc.id
-                            )
+                    try {
+                        val scPkg = sc.`package` ?: continue
+                        val scId = sc.id ?: continue
+                        val key = "shortcut:$scPkg:$scId"
+                        shortcutInfoMap[key] = sc
+                        if (!appMap.containsKey(key)) {
+                            val label = (sc.shortLabel ?: sc.longLabel ?: scPkg).toString().trim()
+                            if (label.isNotEmpty()) {
+                                appMap[key] = InstalledApp(
+                                    label = label,
+                                    packageName = key,
+                                    category = AppCategory.UTILIDADES,
+                                    matchReason = "Acceso web / navegador",
+                                    isPinned = pinnedPackages.contains(key),
+                                    isHidden = false,
+                                    shortcutPackage = scPkg,
+                                    shortcutId = scId
+                                )
+                            }
                         }
+                    } catch (_: Throwable) {
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
 
         // 4) Accesos web guardados desde el navegador o manualmente en Senda
         for (saved in savedWebShortcuts) {
-            if (appMap.containsKey(saved.idKey)) continue
+            if (saved.idKey.isBlank() || saved.label.isBlank() || appMap.containsKey(saved.idKey)) continue
             appMap[saved.idKey] = InstalledApp(
                 label = saved.label,
                 packageName = saved.idKey,
@@ -139,8 +152,10 @@ class AppRepository(private val context: Context) {
     }
 
     fun getAppIcon(packageName: String): ImageBitmap? {
-        if (iconCache.containsKey(packageName)) {
-            return iconCache[packageName]
+        synchronized(iconCache) {
+            if (iconCache.containsKey(packageName)) {
+                return iconCache[packageName]
+            }
         }
         val bitmap = try {
             val shortcutInfo = shortcutInfoMap[packageName]
@@ -158,25 +173,38 @@ class AppRepository(private val context: Context) {
             } else {
                 context.packageManager.getApplicationIcon(packageName)
             }
-            drawable?.let { drawableToBitmap(it).asImageBitmap() }
-        } catch (_: Exception) {
+            drawable?.let { drawableToBitmap(it)?.asImageBitmap() }
+        } catch (_: Throwable) {
             null
         }
-        iconCache[packageName] = bitmap
+        synchronized(iconCache) {
+            iconCache[packageName] = bitmap
+        }
         return bitmap
     }
 
-    private fun drawableToBitmap(drawable: Drawable): Bitmap {
-        return if (drawable is BitmapDrawable && drawable.bitmap != null) {
-            drawable.bitmap
-        } else {
-            val width = drawable.intrinsicWidth.coerceAtLeast(96)
-            val height = drawable.intrinsicHeight.coerceAtLeast(96)
+    private fun drawableToBitmap(drawable: Drawable): Bitmap? {
+        return try {
+            if (drawable is BitmapDrawable) {
+                val bmp = drawable.bitmap
+                if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+                    if (bmp.config == Bitmap.Config.ARGB_8888 && bmp.width <= 192 && bmp.height <= 192) {
+                        return bmp
+                    }
+                    if (bmp.config != Bitmap.Config.HARDWARE && bmp.width <= 192 && bmp.height <= 192) {
+                        bmp.copy(Bitmap.Config.ARGB_8888, false)?.let { return it }
+                    }
+                }
+            }
+            val width = drawable.intrinsicWidth.let { if (it > 0) it else 96 }.coerceIn(96, 192)
+            val height = drawable.intrinsicHeight.let { if (it > 0) it else 96 }.coerceIn(96, 192)
             val created = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(created)
             drawable.setBounds(0, 0, canvas.width, canvas.height)
             drawable.draw(canvas)
             created
+        } catch (_: Throwable) {
+            null
         }
     }
 
@@ -193,23 +221,27 @@ class AppRepository(private val context: Context) {
                     Process.myUserHandle()
                 )
                 return
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
 
-        if (!target?.launchUri.isNullOrBlank()) {
+        val launchUri = target?.launchUri
+        if (!launchUri.isNullOrBlank()) {
             try {
-                val raw = target!!.launchUri!!
-                val intent = if (raw.startsWith("intent:") || raw.contains("#Intent")) {
-                    Intent.parseUri(raw, Intent.URI_INTENT_SCHEME)
+                val intent = if (launchUri.startsWith("intent:") || launchUri.contains("#Intent")) {
+                    Intent.parseUri(launchUri, Intent.URI_INTENT_SCHEME)
                 } else {
-                    val normalized = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
+                    val normalized = if (launchUri.startsWith("http://") || launchUri.startsWith("https://")) {
+                        launchUri
+                    } else {
+                        "https://$launchUri"
+                    }
                     Intent(Intent.ACTION_VIEW, Uri.parse(normalized))
                 }
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
                 return
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
 
@@ -220,7 +252,7 @@ class AppRepository(private val context: Context) {
                 context.startActivity(launchIntent)
                 return
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
 
         try {
@@ -229,7 +261,7 @@ class AppRepository(private val context: Context) {
             if (activity != null) {
                 launcherApps.startMainActivity(activity.componentName, Process.myUserHandle(), null, null)
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 }

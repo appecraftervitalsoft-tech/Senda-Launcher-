@@ -44,7 +44,7 @@ object NotificationStore {
     fun dismiss(key: String) {
         try {
             serviceRef?.get()?.cancelNotification(key)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         mainHandler.post {
             notifications = notifications.filterNot { it.key == key }
@@ -56,7 +56,7 @@ object NotificationStore {
         keys.forEach { key ->
             try {
                 serviceRef?.get()?.cancelNotification(key)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
         mainHandler.post {
@@ -67,7 +67,7 @@ object NotificationStore {
     fun refreshFromListener() {
         try {
             serviceRef?.get()?.refreshActive()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -79,7 +79,7 @@ object NotificationStore {
             } else {
                 refreshFromListener()
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -96,7 +96,7 @@ object NotificationStore {
                     it.equals(shortCn, ignoreCase = true) ||
                     it.contains(context.packageName)
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
@@ -107,7 +107,7 @@ object NotificationStore {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             openAppDetailsSettings(context)
         }
     }
@@ -119,7 +119,7 @@ object NotificationStore {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 }

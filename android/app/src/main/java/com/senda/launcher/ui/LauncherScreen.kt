@@ -1068,7 +1068,7 @@ fun LauncherScreen(
                 } else {
                     IconStyleMode.ADAPTADO
                 }
-                val visibleDock = dockApps.take(settings.dockCount)
+                val visibleDock = dockApps.take(settings.dockCount.coerceIn(0, 5))
                 val latestDock by rememberUpdatedState(visibleDock)
                 val haptics = LocalHapticFeedback.current
                 var dockRowWidthPx by remember { mutableFloatStateOf(0f) }
@@ -1368,10 +1368,11 @@ fun LauncherScreen(
                                     mutedColor = mutedColor,
                                     fontFamily = fontFamily,
                                     onClick = {
-                                        val finalId = if (editingCardId == "__new__") {
+                                        val currentEditId = editingCardId
+                                        val finalId = if (currentEditId == null || currentEditId == "__new__") {
                                             "card_${System.currentTimeMillis()}"
                                         } else {
-                                            editingCardId!!
+                                            currentEditId
                                         }
                                         val finalTitle = cardTitleInput.trim().ifEmpty { "Mi tarjeta" }
                                         onSaveAppCard(
@@ -1626,7 +1627,7 @@ fun LauncherScreen(
                                     }
                                 }
                             } else {
-                                items(appCards, key = { "card_${it.id}" }) { card ->
+                                items(appCards.distinctBy { it.id }, key = { "card_${it.id}" }) { card ->
                                     val byPkg = allVisibleSorted.associateBy { it.packageName }
                                     val cardApps = card.packageNames.mapNotNull { byPkg[it] }
                                     Column(

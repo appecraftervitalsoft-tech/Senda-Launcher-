@@ -90,7 +90,7 @@ class SendaNotificationListener : NotificationListenerService() {
 
                 list.add(
                     AppNotificationItem(
-                        key = sbn.key,
+                        key = sbn.key ?: "${pkg}_${sbn.postTime}",
                         packageName = pkg,
                         appLabel = appLabel,
                         title = title.ifEmpty { appLabel },
@@ -107,7 +107,7 @@ class SendaNotificationListener : NotificationListenerService() {
                 .take(12)
 
             NotificationStore.update(sorted, extractedWeather)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 }

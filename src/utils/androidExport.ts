@@ -445,41 +445,45 @@ object AutoCategorizer {
     )
 
     fun classify(label: String, appInfo: ApplicationInfo): Pair<AppCategory, String> {
-        val pkg = appInfo.packageName.lowercase()
+        val rawPkg = appInfo.packageName ?: ""
+        val pkg = rawPkg.lowercase()
         val name = label.lowercase()
 
-        manualOverrides[appInfo.packageName]?.let {
+        manualOverrides[rawPkg]?.let {
             return it to "Preferencia manual"
         }
 
         for ((prefixes, category) in packageRules) {
             val match = prefixes.firstOrNull { pkg.startsWith(it) }
             if (match != null) {
-                return category to "Paquete: $match"
+                return category to "Paquete: \$match"
             }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val apiCategory = when (appInfo.category) {
-                ApplicationInfo.CATEGORY_GAME -> AppCategory.JUEGOS
-                ApplicationInfo.CATEGORY_AUDIO,
-                ApplicationInfo.CATEGORY_VIDEO,
-                ApplicationInfo.CATEGORY_IMAGE -> AppCategory.MULTIMEDIA
-                ApplicationInfo.CATEGORY_SOCIAL -> AppCategory.SOCIAL
-                ApplicationInfo.CATEGORY_PRODUCTIVITY,
-                ApplicationInfo.CATEGORY_NEWS -> AppCategory.PRODUCTIVIDAD
-                ApplicationInfo.CATEGORY_MAPS -> AppCategory.VIAJES
-                else -> null
-            }
-            if (apiCategory != null) {
-                return apiCategory to "Android API"
+            try {
+                val apiCategory = when (appInfo.category) {
+                    ApplicationInfo.CATEGORY_GAME -> AppCategory.JUEGOS
+                    ApplicationInfo.CATEGORY_AUDIO,
+                    ApplicationInfo.CATEGORY_VIDEO,
+                    ApplicationInfo.CATEGORY_IMAGE -> AppCategory.MULTIMEDIA
+                    ApplicationInfo.CATEGORY_SOCIAL -> AppCategory.SOCIAL
+                    ApplicationInfo.CATEGORY_PRODUCTIVITY,
+                    ApplicationInfo.CATEGORY_NEWS -> AppCategory.PRODUCTIVIDAD
+                    ApplicationInfo.CATEGORY_MAPS -> AppCategory.VIAJES
+                    else -> null
+                }
+                if (apiCategory != null) {
+                    return apiCategory to "Android API"
+                }
+            } catch (_: Throwable) {
             }
         }
 
         for ((keywords, category) in keywordRules) {
             val kw = keywords.firstOrNull { name.contains(it) || pkg.contains(it) }
             if (kw != null) {
-                return category to "Palabra clave: $kw"
+                return category to "Palabra clave: \$kw"
             }
         }
 
@@ -534,7 +538,7 @@ object NotificationStore {
     fun dismiss(key: String) {
         try {
             serviceRef?.get()?.cancelNotification(key)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         mainHandler.post {
             notifications = notifications.filterNot { it.key == key }
@@ -546,7 +550,7 @@ object NotificationStore {
         keys.forEach { key ->
             try {
                 serviceRef?.get()?.cancelNotification(key)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
         mainHandler.post {
@@ -557,7 +561,7 @@ object NotificationStore {
     fun refreshFromListener() {
         try {
             serviceRef?.get()?.refreshActive()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -569,7 +573,7 @@ object NotificationStore {
             } else {
                 refreshFromListener()
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -586,7 +590,7 @@ object NotificationStore {
                     it.equals(shortCn, ignoreCase = true) ||
                     it.contains(context.packageName)
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
@@ -597,7 +601,7 @@ object NotificationStore {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             openAppDetailsSettings(context)
         }
     }
@@ -609,7 +613,7 @@ object NotificationStore {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 }
@@ -701,13 +705,13 @@ class SendaNotificationListener : NotificationListenerService() {
                 val appLabel = try {
                     val info = pm.getApplicationInfo(pkg, 0)
                     pm.getApplicationLabel(info).toString()
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     pkg.substringAfterLast('.')
                 }
 
                 list.add(
                     AppNotificationItem(
-                        key = sbn.key,
+                        key = sbn.key ?: "\${pkg}_\${sbn.postTime}",
                         packageName = pkg,
                         appLabel = appLabel,
                         title = title.ifEmpty { appLabel },
@@ -724,7 +728,7 @@ class SendaNotificationListener : NotificationListenerService() {
                 .take(12)
 
             NotificationStore.update(sorted, extractedWeather)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 }
@@ -750,14 +754,54 @@ class LauncherPrefs(context: Context) {
 
     private val prefs = context.getSharedPreferences("${slugBase}_launcher_prefs", Context.MODE_PRIVATE)
 
+    private fun safeString(key: String, default: String): String {
+        return try {
+            prefs.getString(key, default) ?: default
+        } catch (_: Throwable) {
+            default
+        }
+    }
+
+    private fun safeNullableString(key: String): String? {
+        return try {
+            prefs.getString(key, null)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun safeInt(key: String, default: Int): Int {
+        return try {
+            prefs.getInt(key, default)
+        } catch (_: Throwable) {
+            default
+        }
+    }
+
+    private fun safeLong(key: String, default: Long): Long {
+        return try {
+            prefs.getLong(key, default)
+        } catch (_: Throwable) {
+            default
+        }
+    }
+
+    private fun safeBoolean(key: String, default: Boolean): Boolean {
+        return try {
+            prefs.getBoolean(key, default)
+        } catch (_: Throwable) {
+            default
+        }
+    }
+
     fun loadSettings(): LauncherSettings {
         val defaults = LauncherSettings()
-        val themeName = prefs.getString("theme", defaults.theme.name) ?: defaults.theme.name
-        val fontName = prefs.getString("font_scale", defaults.fontScale.name) ?: defaults.fontScale.name
-        val clockName = prefs.getString("clock_scale", defaults.clockScale.name) ?: defaults.clockScale.name
-        val lockStyleName = prefs.getString("lock_clock_style", defaults.lockClockStyle.name) ?: defaults.lockClockStyle.name
-        val iconName = prefs.getString("icon_style", defaults.iconStyle.name) ?: defaults.iconStyle.name
-        val sourceName = prefs.getString("weather_source", defaults.weatherSource.name) ?: defaults.weatherSource.name
+        val themeName = safeString("theme", defaults.theme.name)
+        val fontName = safeString("font_scale", defaults.fontScale.name)
+        val clockName = safeString("clock_scale", defaults.clockScale.name)
+        val lockStyleName = safeString("lock_clock_style", defaults.lockClockStyle.name)
+        val iconName = safeString("icon_style", defaults.iconStyle.name)
+        val sourceName = safeString("weather_source", defaults.weatherSource.name)
 
         val theme = LauncherThemeMode.entries.firstOrNull { it.name == themeName } ?: defaults.theme
         val fontScale = FontScaleMode.entries.firstOrNull { it.name == fontName } ?: defaults.fontScale
@@ -766,36 +810,37 @@ class LauncherPrefs(context: Context) {
         val iconStyle = IconStyleMode.entries.firstOrNull { it.name == iconName } ?: defaults.iconStyle
         val weatherSource = WeatherSourceMode.entries.firstOrNull { it.name == sourceName } ?: defaults.weatherSource
 
-        val dockRaw = prefs.getString("dock_packages", null)
+        val dockRaw = safeNullableString("dock_packages")
         val dockList = if (dockRaw == null) {
             defaults.dockPackages
         } else {
             dockRaw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
         }
-        val drawerModeRaw = prefs.getString("drawer_view_mode", defaults.drawerViewMode) ?: defaults.drawerViewMode
+        val drawerModeRaw = safeString("drawer_view_mode", defaults.drawerViewMode)
         val drawerViewMode = if (drawerModeRaw in listOf("categories", "az", "cards")) drawerModeRaw else defaults.drawerViewMode
+        val rawDockCount = safeInt("dock_count", defaults.dockCount)
+        val dockCount = if (rawDockCount in listOf(0, 3, 4, 5)) rawDockCount else defaults.dockCount
 
         return LauncherSettings(
             theme = theme,
             fontScale = fontScale,
             clockScale = clockScale,
             iconStyle = iconStyle,
-            dockCount = prefs.getInt("dock_count", defaults.dockCount),
+            dockCount = dockCount,
             dockPackages = dockList,
             drawerViewMode = drawerViewMode,
-            showRecents = prefs.getBoolean("show_recents", defaults.showRecents),
-            showNotificationsPanel = prefs.getBoolean("show_notifications_panel", defaults.showNotificationsPanel),
-            focusMode = prefs.getBoolean("focus_mode", defaults.focusMode),
-            lockScreenEnabled = prefs.getBoolean("lock_enabled", defaults.lockScreenEnabled),
-            fingerprintUnlock = prefs.getBoolean("fingerprint_unlock", defaults.fingerprintUnlock),
+            showRecents = safeBoolean("show_recents", defaults.showRecents),
+            showNotificationsPanel = safeBoolean("show_notifications_panel", defaults.showNotificationsPanel),
+            focusMode = safeBoolean("focus_mode", defaults.focusMode),
+            lockScreenEnabled = safeBoolean("lock_enabled", defaults.lockScreenEnabled),
+            fingerprintUnlock = safeBoolean("fingerprint_unlock", defaults.fingerprintUnlock),
             lockClockStyle = lockClockStyle,
-            showWeather = prefs.getBoolean("show_weather", defaults.showWeather),
-            weatherBesideClock = prefs.getBoolean("weather_beside_clock", defaults.weatherBesideClock),
-            weatherCity = prefs.getString("weather_city", defaults.weatherCity) ?: defaults.weatherCity,
-            weatherFahrenheit = prefs.getBoolean("weather_fahrenheit", defaults.weatherFahrenheit),
+            showWeather = safeBoolean("show_weather", defaults.showWeather),
+            weatherBesideClock = safeBoolean("weather_beside_clock", defaults.weatherBesideClock),
+            weatherCity = safeString("weather_city", defaults.weatherCity),
+            weatherFahrenheit = safeBoolean("weather_fahrenheit", defaults.weatherFahrenheit),
             weatherSource = weatherSource,
-            weatherAppPackage = prefs.getString("weather_app_package", defaults.weatherAppPackage)
-                ?: defaults.weatherAppPackage
+            weatherAppPackage = safeString("weather_app_package", defaults.weatherAppPackage)
         )
     }
 
@@ -824,18 +869,22 @@ class LauncherPrefs(context: Context) {
     }
 
     fun loadPinnedPackages(): Set<String> {
-        val saved = prefs.getStringSet("pinned_packages", null)
+        val saved = try {
+            prefs.getStringSet("pinned_packages", null)?.toSet()
+        } catch (_: Throwable) {
+            null
+        }
         return saved ?: setOf(
             ${pinnedPackages || '"com.google.android.dialer"'}
         )
     }
 
     fun savePinnedPackages(packages: Set<String>) {
-        prefs.edit().putStringSet("pinned_packages", packages).apply()
+        prefs.edit().putStringSet("pinned_packages", packages.toSet()).apply()
     }
 
     fun loadRecentPackages(): List<String> {
-        val raw = prefs.getString("recent_packages", "") ?: ""
+        val raw = safeString("recent_packages", "")
         return raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
     }
 
@@ -847,22 +896,26 @@ class LauncherPrefs(context: Context) {
     }
 
     fun loadCachedWeather(): WeatherInfo? {
-        if (!prefs.contains("wx_temp")) return null
-        val condition = prefs.getString("wx_cond", null) ?: return null
-        val city = prefs.getString("wx_city", null) ?: return null
-        val ts = prefs.getLong("wx_ts", 0L)
-        return WeatherInfo(
-            tempCelsius = prefs.getInt("wx_temp", 20),
-            condition = condition,
-            city = city,
-            updatedAtMillis = ts,
-            feelsLikeCelsius = if (prefs.contains("wx_feels")) prefs.getInt("wx_feels", 20) else null,
-            humidityPercent = if (prefs.contains("wx_hum")) prefs.getInt("wx_hum", 50) else null,
-            windKmh = if (prefs.contains("wx_wind")) prefs.getInt("wx_wind", 0) else null,
-            pressureHpa = if (prefs.contains("wx_press")) prefs.getInt("wx_press", 1013) else null,
-            tempMinCelsius = if (prefs.contains("wx_min")) prefs.getInt("wx_min", 15) else null,
-            tempMaxCelsius = if (prefs.contains("wx_max")) prefs.getInt("wx_max", 25) else null
-        )
+        return try {
+            if (!prefs.contains("wx_temp")) return null
+            val condition = safeNullableString("wx_cond") ?: return null
+            val city = safeNullableString("wx_city") ?: return null
+            val ts = safeLong("wx_ts", 0L)
+            WeatherInfo(
+                tempCelsius = safeInt("wx_temp", 20),
+                condition = condition,
+                city = city,
+                updatedAtMillis = ts,
+                feelsLikeCelsius = if (prefs.contains("wx_feels")) safeInt("wx_feels", 20) else null,
+                humidityPercent = if (prefs.contains("wx_hum")) safeInt("wx_hum", 50) else null,
+                windKmh = if (prefs.contains("wx_wind")) safeInt("wx_wind", 0) else null,
+                pressureHpa = if (prefs.contains("wx_press")) safeInt("wx_press", 1013) else null,
+                tempMinCelsius = if (prefs.contains("wx_min")) safeInt("wx_min", 15) else null,
+                tempMaxCelsius = if (prefs.contains("wx_max")) safeInt("wx_max", 25) else null
+            )
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     fun saveCachedWeather(info: WeatherInfo) {
@@ -881,7 +934,7 @@ class LauncherPrefs(context: Context) {
     }
 
     fun loadWebShortcuts(): List<SavedWebShortcut> {
-        val raw = prefs.getString("web_shortcuts_json", null) ?: return emptyList()
+        val raw = safeNullableString("web_shortcuts_json") ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
             val list = mutableListOf<SavedWebShortcut>()
@@ -901,8 +954,8 @@ class LauncherPrefs(context: Context) {
                     )
                 }
             }
-            list
-        } catch (_: Exception) {
+            list.distinctBy { it.idKey }
+        } catch (_: Throwable) {
             emptyList()
         }
     }
@@ -935,7 +988,7 @@ class LauncherPrefs(context: Context) {
     }
 
     fun loadAppCards(): List<AppCardItem> {
-        val raw = prefs.getString("app_cards_json", null)
+        val raw = safeNullableString("app_cards_json")
         if (raw == null) {
             return listOf(${defaultCardsKt ? `\n            ${defaultCardsKt}\n        ` : ''})
         }
@@ -953,18 +1006,18 @@ class LauncherPrefs(context: Context) {
                     if (pkg.isNotEmpty()) pkgs.add(pkg)
                 }
                 if (id.isNotEmpty() && title.isNotEmpty()) {
-                    result.add(AppCardItem(id = id, title = title, packageNames = pkgs))
+                    result.add(AppCardItem(id = id, title = title, packageNames = pkgs.distinct()))
                 }
             }
-            result
-        } catch (_: Exception) {
+            result.distinctBy { it.id }
+        } catch (_: Throwable) {
             emptyList()
         }
     }
 
     fun saveAppCards(cards: List<AppCardItem>) {
         val arr = JSONArray()
-        cards.forEach { card ->
+        cards.distinctBy { it.id }.forEach { card ->
             val pkgArr = JSONArray()
             card.packageNames.forEach { pkgArr.put(it) }
             arr.put(
@@ -1064,7 +1117,7 @@ class WeatherRepository(private val context: Context) {
                 tempMinCelsius = tempMinC,
                 tempMaxCelsius = tempMaxC
             )
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -1097,7 +1150,7 @@ class WeatherRepository(private val context: Context) {
                 }
             }
             best
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -1109,7 +1162,7 @@ class WeatherRepository(private val context: Context) {
             val list = geocoder.getFromLocation(lat, lon, 1)
             val addr = list?.firstOrNull()
             addr?.locality ?: addr?.subAdminArea ?: addr?.adminArea
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -1180,7 +1233,7 @@ class AppRepository(private val context: Context) {
         val ownPackage = context.packageName
         val launcherApps = try {
             context.getSystemService(LauncherApps::class.java)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
 
@@ -1189,22 +1242,25 @@ class AppRepository(private val context: Context) {
         try {
             val activityInfos = launcherApps?.getActivityList(null, Process.myUserHandle()).orEmpty()
             for (lai in activityInfos) {
-                val appInfo = lai.applicationInfo
-                val pkg = appInfo.packageName
-                if (pkg == ownPackage || appMap.containsKey(pkg)) continue
-                val label = lai.label?.toString()?.trim().takeUnless { it.isNullOrEmpty() } ?: pkg
-                val (category, reason) = AutoCategorizer.classify(label, appInfo)
-                val hideInFocus = focusMode && (category.name == "SOCIAL" || category.name == "JUEGOS")
-                appMap[pkg] = InstalledApp(
-                    label = label,
-                    packageName = pkg,
-                    category = category,
-                    matchReason = reason,
-                    isPinned = pinnedPackages.contains(pkg),
-                    isHidden = hideInFocus
-                )
+                try {
+                    val appInfo = lai?.applicationInfo ?: continue
+                    val pkg = appInfo.packageName ?: continue
+                    if (pkg == ownPackage || pkg.isBlank() || appMap.containsKey(pkg)) continue
+                    val label = lai.label?.toString()?.trim().takeUnless { it.isNullOrEmpty() } ?: pkg
+                    val (category, reason) = AutoCategorizer.classify(label, appInfo)
+                    val hideInFocus = focusMode && (category.name == "SOCIAL" || category.name == "JUEGOS")
+                    appMap[pkg] = InstalledApp(
+                        label = label,
+                        packageName = pkg,
+                        category = category,
+                        matchReason = reason,
+                        isPinned = pinnedPackages.contains(pkg),
+                        isHidden = hideInFocus
+                    )
+                } catch (_: Throwable) {
+                }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
 
         try {
@@ -1213,21 +1269,26 @@ class AppRepository(private val context: Context) {
             }
             val resolveInfos = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
             for (info in resolveInfos) {
-                val pkg = info.activityInfo.packageName
-                if (pkg == ownPackage || appMap.containsKey(pkg)) continue
-                val label = info.loadLabel(pm).toString()
-                val (category, reason) = AutoCategorizer.classify(label, info.activityInfo.applicationInfo)
-                val hideInFocus = focusMode && (category.name == "SOCIAL" || category.name == "JUEGOS")
-                appMap[pkg] = InstalledApp(
-                    label = label,
-                    packageName = pkg,
-                    category = category,
-                    matchReason = reason,
-                    isPinned = pinnedPackages.contains(pkg),
-                    isHidden = hideInFocus
-                )
+                try {
+                    val activityInfo = info?.activityInfo ?: continue
+                    val appInfo = activityInfo.applicationInfo ?: continue
+                    val pkg = activityInfo.packageName ?: continue
+                    if (pkg == ownPackage || pkg.isBlank() || appMap.containsKey(pkg)) continue
+                    val label = info.loadLabel(pm)?.toString()?.trim().takeUnless { it.isNullOrEmpty() } ?: pkg
+                    val (category, reason) = AutoCategorizer.classify(label, appInfo)
+                    val hideInFocus = focusMode && (category.name == "SOCIAL" || category.name == "JUEGOS")
+                    appMap[pkg] = InstalledApp(
+                        label = label,
+                        packageName = pkg,
+                        category = category,
+                        matchReason = reason,
+                        isPinned = pinnedPackages.contains(pkg),
+                        isHidden = hideInFocus
+                    )
+                } catch (_: Throwable) {
+                }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
 
         shortcutInfoMap.clear()
@@ -1238,30 +1299,35 @@ class AppRepository(private val context: Context) {
                 }
                 val pinnedShortcuts = launcherApps.getShortcuts(query, Process.myUserHandle()).orEmpty()
                 for (sc in pinnedShortcuts) {
-                    val key = "shortcut:\${sc.\`package\`}:\${sc.id}"
-                    shortcutInfoMap[key] = sc
-                    if (!appMap.containsKey(key)) {
-                        val label = (sc.shortLabel ?: sc.longLabel ?: sc.\`package\`).toString().trim()
-                        if (label.isNotEmpty()) {
-                            appMap[key] = InstalledApp(
-                                label = label,
-                                packageName = key,
-                                category = AppCategory.UTILIDADES,
-                                matchReason = "Acceso web / navegador",
-                                isPinned = pinnedPackages.contains(key),
-                                isHidden = false,
-                                shortcutPackage = sc.\`package\`,
-                                shortcutId = sc.id
-                            )
+                    try {
+                        val scPkg = sc.\`package\` ?: continue
+                        val scId = sc.id ?: continue
+                        val key = "shortcut:\$scPkg:\$scId"
+                        shortcutInfoMap[key] = sc
+                        if (!appMap.containsKey(key)) {
+                            val label = (sc.shortLabel ?: sc.longLabel ?: scPkg).toString().trim()
+                            if (label.isNotEmpty()) {
+                                appMap[key] = InstalledApp(
+                                    label = label,
+                                    packageName = key,
+                                    category = AppCategory.UTILIDADES,
+                                    matchReason = "Acceso web / navegador",
+                                    isPinned = pinnedPackages.contains(key),
+                                    isHidden = false,
+                                    shortcutPackage = scPkg,
+                                    shortcutId = scId
+                                )
+                            }
                         }
+                    } catch (_: Throwable) {
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
 
         for (saved in savedWebShortcuts) {
-            if (appMap.containsKey(saved.idKey)) continue
+            if (saved.idKey.isBlank() || saved.label.isBlank() || appMap.containsKey(saved.idKey)) continue
             appMap[saved.idKey] = InstalledApp(
                 label = saved.label,
                 packageName = saved.idKey,
@@ -1282,8 +1348,10 @@ class AppRepository(private val context: Context) {
     }
 
     fun getAppIcon(packageName: String): ImageBitmap? {
-        if (iconCache.containsKey(packageName)) {
-            return iconCache[packageName]
+        synchronized(iconCache) {
+            if (iconCache.containsKey(packageName)) {
+                return iconCache[packageName]
+            }
         }
         val bitmap = try {
             val shortcutInfo = shortcutInfoMap[packageName]
@@ -1301,25 +1369,38 @@ class AppRepository(private val context: Context) {
             } else {
                 context.packageManager.getApplicationIcon(packageName)
             }
-            drawable?.let { drawableToBitmap(it).asImageBitmap() }
-        } catch (_: Exception) {
+            drawable?.let { drawableToBitmap(it)?.asImageBitmap() }
+        } catch (_: Throwable) {
             null
         }
-        iconCache[packageName] = bitmap
+        synchronized(iconCache) {
+            iconCache[packageName] = bitmap
+        }
         return bitmap
     }
 
-    private fun drawableToBitmap(drawable: Drawable): Bitmap {
-        return if (drawable is BitmapDrawable && drawable.bitmap != null) {
-            drawable.bitmap
-        } else {
-            val width = drawable.intrinsicWidth.coerceAtLeast(96)
-            val height = drawable.intrinsicHeight.coerceAtLeast(96)
+    private fun drawableToBitmap(drawable: Drawable): Bitmap? {
+        return try {
+            if (drawable is BitmapDrawable) {
+                val bmp = drawable.bitmap
+                if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+                    if (bmp.config == Bitmap.Config.ARGB_8888 && bmp.width <= 192 && bmp.height <= 192) {
+                        return bmp
+                    }
+                    if (bmp.config != Bitmap.Config.HARDWARE && bmp.width <= 192 && bmp.height <= 192) {
+                        bmp.copy(Bitmap.Config.ARGB_8888, false)?.let { return it }
+                    }
+                }
+            }
+            val width = drawable.intrinsicWidth.let { if (it > 0) it else 96 }.coerceIn(96, 192)
+            val height = drawable.intrinsicHeight.let { if (it > 0) it else 96 }.coerceIn(96, 192)
             val created = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(created)
             drawable.setBounds(0, 0, canvas.width, canvas.height)
             drawable.draw(canvas)
             created
+        } catch (_: Throwable) {
+            null
         }
     }
 
@@ -1336,23 +1417,27 @@ class AppRepository(private val context: Context) {
                     Process.myUserHandle()
                 )
                 return
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
 
-        if (!target?.launchUri.isNullOrBlank()) {
+        val launchUri = target?.launchUri
+        if (!launchUri.isNullOrBlank()) {
             try {
-                val raw = target!!.launchUri!!
-                val intent = if (raw.startsWith("intent:") || raw.contains("#Intent")) {
-                    Intent.parseUri(raw, Intent.URI_INTENT_SCHEME)
+                val intent = if (launchUri.startsWith("intent:") || launchUri.contains("#Intent")) {
+                    Intent.parseUri(launchUri, Intent.URI_INTENT_SCHEME)
                 } else {
-                    val normalized = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://\$raw"
+                    val normalized = if (launchUri.startsWith("http://") || launchUri.startsWith("https://")) {
+                        launchUri
+                    } else {
+                        "https://\$launchUri"
+                    }
                     Intent(Intent.ACTION_VIEW, Uri.parse(normalized))
                 }
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
                 return
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
 
@@ -1363,7 +1448,7 @@ class AppRepository(private val context: Context) {
                 context.startActivity(launchIntent)
                 return
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
 
         try {
@@ -1372,7 +1457,7 @@ class AppRepository(private val context: Context) {
             if (activity != null) {
                 launcherApps.startMainActivity(activity.componentName, Process.myUserHandle(), null, null)
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 }
@@ -3264,7 +3349,7 @@ fun LauncherScreen(
                 } else {
                     IconStyleMode.ADAPTADO
                 }
-                val visibleDock = dockApps.take(settings.dockCount)
+                val visibleDock = dockApps.take(settings.dockCount.coerceIn(0, 5))
                 val latestDock by rememberUpdatedState(visibleDock)
                 val haptics = LocalHapticFeedback.current
                 var dockRowWidthPx by remember { mutableFloatStateOf(0f) }
@@ -3562,10 +3647,11 @@ fun LauncherScreen(
                                     mutedColor = mutedColor,
                                     fontFamily = fontFamily,
                                     onClick = {
-                                        val finalId = if (editingCardId == "__new__") {
+                                        val currentEditId = editingCardId
+                                        val finalId = if (currentEditId == null || currentEditId == "__new__") {
                                             "card_\${System.currentTimeMillis()}"
                                         } else {
-                                            editingCardId!!
+                                            currentEditId
                                         }
                                         val finalTitle = cardTitleInput.trim().ifEmpty { "Mi tarjeta" }
                                         onSaveAppCard(
@@ -3820,7 +3906,7 @@ fun LauncherScreen(
                                     }
                                 }
                             } else {
-                                items(appCards, key = { "card_\${it.id}" }) { card ->
+                                items(appCards.distinctBy { it.id }, key = { "card_\${it.id}" }) { card ->
                                     val byPkg = allVisibleSorted.associateBy { it.packageName }
                                     val cardApps = card.packageNames.mapNotNull { byPkg[it] }
                                     Column(
@@ -5031,69 +5117,93 @@ class MainActivity : FragmentActivity() {
 
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> {
-                    suppressAutoBiometricOnce = false
-                    biometricPromptInFlight = false
-                    activeBiometricPrompt?.cancelAuthentication()
-                    activeBiometricPrompt = null
-                    if (settingsState.lockScreenEnabled) {
-                        isLockedState = true
-                        configureShowWhenLocked(true)
-                    }
-                }
-                Intent.ACTION_SCREEN_ON -> {
-                    suppressAutoBiometricOnce = false
-                    if (settingsState.lockScreenEnabled && isLockedState) {
-                        configureShowWhenLocked(true)
-                        try {
-                            val showLock = Intent(this@MainActivity, MainActivity::class.java).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            }
-                            startActivity(showLock)
-                        } catch (_: Exception) {
+            try {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        suppressAutoBiometricOnce = false
+                        biometricPromptInFlight = false
+                        activeBiometricPrompt?.cancelAuthentication()
+                        activeBiometricPrompt = null
+                        if (settingsState.lockScreenEnabled) {
+                            isLockedState = true
+                            configureShowWhenLocked(true)
                         }
-                        mainHandler.postDelayed({ triggerFingerprintIfReady() }, 180L)
+                    }
+                    Intent.ACTION_SCREEN_ON -> {
+                        suppressAutoBiometricOnce = false
+                        if (settingsState.lockScreenEnabled && isLockedState) {
+                            configureShowWhenLocked(true)
+                            try {
+                                val showLock = Intent(this@MainActivity, MainActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                }
+                                startActivity(showLock)
+                            } catch (_: Throwable) {
+                            }
+                            mainHandler.postDelayed({ triggerFingerprintIfReady() }, 180L)
+                        }
+                    }
+                    Intent.ACTION_USER_PRESENT -> {
+                        if (isLockedState) {
+                            unlockScreen()
+                        }
+                    }
+                    else -> {
+                        reloadAppsList()
                     }
                 }
-                Intent.ACTION_USER_PRESENT -> {
-                    if (isLockedState) {
-                        unlockScreen()
-                    }
-                }
-                else -> {
-                    reloadAppsList()
-                }
+            } catch (_: Throwable) {
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        configureShowWhenLocked(false)
+        try {
+            enableEdgeToEdge()
+        } catch (_: Throwable) {
+        }
+        try {
+            configureShowWhenLocked(false)
+        } catch (_: Throwable) {
+        }
 
         repository = AppRepository(this)
         prefs = LauncherPrefs(this)
         weatherRepository = WeatherRepository(this)
 
-        settingsState = prefs.loadSettings()
-        pinnedState = prefs.loadPinnedPackages()
-        recentPackagesState = prefs.loadRecentPackages()
-        weatherState = prefs.loadCachedWeather()
-        webShortcutsState = prefs.loadWebShortcuts()
-        appCardsState = prefs.loadAppCards()
-        refreshPermissionStates()
-        reloadAppsList()
-        handleIncomingShortcutIntent(intent)
+        try {
+            settingsState = prefs.loadSettings()
+            pinnedState = prefs.loadPinnedPackages()
+            recentPackagesState = prefs.loadRecentPackages()
+            weatherState = prefs.loadCachedWeather()
+            webShortcutsState = prefs.loadWebShortcuts()
+            appCardsState = prefs.loadAppCards()
+        } catch (_: Throwable) {
+        }
+        try {
+            refreshPermissionStates()
+        } catch (_: Throwable) {
+        }
+        try {
+            reloadAppsList()
+        } catch (_: Throwable) {
+        }
+        try {
+            handleIncomingShortcutIntent(intent)
+        } catch (_: Throwable) {
+        }
 
-        if (settingsState.dockPackages.isEmpty() && settingsState.dockCount > 0 && appsState.isNotEmpty()) {
-            val initialDock = (appsState.filter { it.isPinned } + appsState)
-                .distinctBy { it.packageName }
-                .take(settingsState.dockCount)
-                .map { it.packageName }
-            settingsState = settingsState.copy(dockPackages = initialDock)
-            prefs.saveSettings(settingsState)
+        try {
+            if (settingsState.dockPackages.isEmpty() && settingsState.dockCount > 0 && appsState.isNotEmpty()) {
+                val initialDock = (appsState.filter { it.isPinned } + appsState)
+                    .distinctBy { it.packageName }
+                    .take(settingsState.dockCount)
+                    .map { it.packageName }
+                settingsState = settingsState.copy(dockPackages = initialDock)
+                prefs.saveSettings(settingsState)
+            }
+        } catch (_: Throwable) {
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -5106,25 +5216,28 @@ class MainActivity : FragmentActivity() {
             }
         })
 
-        val pkgFilter = IntentFilter().apply {
-            addAction(Intent.ACTION_PACKAGE_ADDED)
-            addAction(Intent.ACTION_PACKAGE_REMOVED)
-            addAction(Intent.ACTION_PACKAGE_CHANGED)
-            addDataScheme("package")
-        }
-        val screenFilter = IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_USER_PRESENT)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(systemReceiver, pkgFilter, Context.RECEIVER_EXPORTED)
-            registerReceiver(systemReceiver, screenFilter, Context.RECEIVER_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(systemReceiver, pkgFilter)
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(systemReceiver, screenFilter)
+        try {
+            val pkgFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_CHANGED)
+                addDataScheme("package")
+            }
+            val screenFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(systemReceiver, pkgFilter, Context.RECEIVER_EXPORTED)
+                registerReceiver(systemReceiver, screenFilter, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(systemReceiver, pkgFilter)
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(systemReceiver, screenFilter)
+            }
+        } catch (_: Throwable) {
         }
 
         setContent {
@@ -5344,7 +5457,7 @@ class MainActivity : FragmentActivity() {
                             appCardsState.toMutableList().apply { set(existingIdx, card) }
                         } else {
                             appCardsState + card
-                        }
+                        }.distinctBy { it.id }
                         appCardsState = updated
                         prefs.saveAppCards(updated)
                     },
@@ -5417,10 +5530,19 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         val prevLocation = locationPermissionGranted
-        refreshPermissionStates()
-        reloadAppsList()
+        try {
+            refreshPermissionStates()
+        } catch (_: Throwable) {
+        }
+        try {
+            reloadAppsList()
+        } catch (_: Throwable) {
+        }
         if (notificationAccessGranted) {
-            NotificationStore.requestRebind(this)
+            try {
+                NotificationStore.requestRebind(this)
+            } catch (_: Throwable) {
+            }
         }
         if (!prevLocation && locationPermissionGranted) {
             locationPermissionHint = null
@@ -5465,18 +5587,21 @@ class MainActivity : FragmentActivity() {
                 arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION),
                 REQUEST_CODE_LOCATION
             )
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             locationPermissionHint = "No se pudo abrir el diálogo del sistema. Activá Ubicación desde Ajustes."
         }
     }
 
     private fun reloadAppsList() {
-        webShortcutsState = prefs.loadWebShortcuts()
-        appsState = repository.loadLaunchableApps(
-            pinnedPackages = pinnedState,
-            focusMode = settingsState.focusMode,
-            savedWebShortcuts = webShortcutsState
-        )
+        try {
+            webShortcutsState = prefs.loadWebShortcuts()
+            appsState = repository.loadLaunchableApps(
+                pinnedPackages = pinnedState,
+                focusMode = settingsState.focusMode,
+                savedWebShortcuts = webShortcutsState
+            )
+        } catch (_: Throwable) {
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -5492,15 +5617,17 @@ class MainActivity : FragmentActivity() {
                     val sc = request.shortcutInfo
                     request.accept()
                     if (sc != null) {
-                        val idKey = "shortcut:\${sc.\`package\`}:\${sc.id}"
-                        val label = (sc.shortLabel ?: sc.longLabel ?: sc.\`package\`).toString().trim()
+                        val scPkg = sc.\`package\` ?: return true
+                        val scId = sc.id ?: return true
+                        val idKey = "shortcut:\$scPkg:\$scId"
+                        val label = (sc.shortLabel ?: sc.longLabel ?: scPkg).toString().trim()
                         if (label.isNotEmpty()) {
                             prefs.saveWebShortcut(
                                 SavedWebShortcut(
                                     idKey = idKey,
                                     label = label,
-                                    shortcutPackage = sc.\`package\`,
-                                    shortcutId = sc.id
+                                    shortcutPackage = scPkg,
+                                    shortcutId = scId
                                 )
                             )
                             reloadAppsList()
@@ -5508,7 +5635,7 @@ class MainActivity : FragmentActivity() {
                     }
                     return true
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         } else if (intent.action == "com.android.launcher.action.INSTALL_SHORTCUT") {
             try {
@@ -5525,7 +5652,7 @@ class MainActivity : FragmentActivity() {
                     reloadAppsList()
                     return true
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
         return false

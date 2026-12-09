@@ -83,70 +83,94 @@ class MainActivity : FragmentActivity() {
 
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> {
-                    suppressAutoBiometricOnce = false
-                    biometricPromptInFlight = false
-                    activeBiometricPrompt?.cancelAuthentication()
-                    activeBiometricPrompt = null
-                    if (settingsState.lockScreenEnabled) {
-                        isLockedState = true
-                        configureShowWhenLocked(true)
-                    }
-                }
-                Intent.ACTION_SCREEN_ON -> {
-                    suppressAutoBiometricOnce = false
-                    if (settingsState.lockScreenEnabled && isLockedState) {
-                        configureShowWhenLocked(true)
-                        try {
-                            val showLock = Intent(this@MainActivity, MainActivity::class.java).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            }
-                            startActivity(showLock)
-                        } catch (_: Exception) {
+            try {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        suppressAutoBiometricOnce = false
+                        biometricPromptInFlight = false
+                        activeBiometricPrompt?.cancelAuthentication()
+                        activeBiometricPrompt = null
+                        if (settingsState.lockScreenEnabled) {
+                            isLockedState = true
+                            configureShowWhenLocked(true)
                         }
-                        mainHandler.postDelayed({ triggerFingerprintIfReady() }, 180L)
+                    }
+                    Intent.ACTION_SCREEN_ON -> {
+                        suppressAutoBiometricOnce = false
+                        if (settingsState.lockScreenEnabled && isLockedState) {
+                            configureShowWhenLocked(true)
+                            try {
+                                val showLock = Intent(this@MainActivity, MainActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                }
+                                startActivity(showLock)
+                            } catch (_: Throwable) {
+                            }
+                            mainHandler.postDelayed({ triggerFingerprintIfReady() }, 180L)
+                        }
+                    }
+                    Intent.ACTION_USER_PRESENT -> {
+                        // Si el sensor lateral o bloqueo del sistema desbloqueó el dispositivo, desbloqueamos Senda también
+                        if (isLockedState) {
+                            unlockScreen()
+                        }
+                    }
+                    else -> {
+                        reloadAppsList()
                     }
                 }
-                Intent.ACTION_USER_PRESENT -> {
-                    // Si el sensor lateral o bloqueo del sistema desbloqueó el dispositivo, desbloqueamos Senda también
-                    if (isLockedState) {
-                        unlockScreen()
-                    }
-                }
-                else -> {
-                    reloadAppsList()
-                }
+            } catch (_: Throwable) {
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        configureShowWhenLocked(false)
+        try {
+            enableEdgeToEdge()
+        } catch (_: Throwable) {
+        }
+        try {
+            configureShowWhenLocked(false)
+        } catch (_: Throwable) {
+        }
 
         repository = AppRepository(this)
         prefs = LauncherPrefs(this)
         weatherRepository = WeatherRepository(this)
 
-        settingsState = prefs.loadSettings()
-        pinnedState = prefs.loadPinnedPackages()
-        recentPackagesState = prefs.loadRecentPackages()
-        weatherState = prefs.loadCachedWeather()
-        webShortcutsState = prefs.loadWebShortcuts()
-        appCardsState = prefs.loadAppCards()
-        refreshPermissionStates()
-        reloadAppsList()
-        handleIncomingShortcutIntent(intent)
+        try {
+            settingsState = prefs.loadSettings()
+            pinnedState = prefs.loadPinnedPackages()
+            recentPackagesState = prefs.loadRecentPackages()
+            weatherState = prefs.loadCachedWeather()
+            webShortcutsState = prefs.loadWebShortcuts()
+            appCardsState = prefs.loadAppCards()
+        } catch (_: Throwable) {
+        }
+        try {
+            refreshPermissionStates()
+        } catch (_: Throwable) {
+        }
+        try {
+            reloadAppsList()
+        } catch (_: Throwable) {
+        }
+        try {
+            handleIncomingShortcutIntent(intent)
+        } catch (_: Throwable) {
+        }
 
-        if (settingsState.dockPackages.isEmpty() && settingsState.dockCount > 0 && appsState.isNotEmpty()) {
-            val initialDock = (appsState.filter { it.isPinned } + appsState)
-                .distinctBy { it.packageName }
-                .take(settingsState.dockCount)
-                .map { it.packageName }
-            settingsState = settingsState.copy(dockPackages = initialDock)
-            prefs.saveSettings(settingsState)
+        try {
+            if (settingsState.dockPackages.isEmpty() && settingsState.dockCount > 0 && appsState.isNotEmpty()) {
+                val initialDock = (appsState.filter { it.isPinned } + appsState)
+                    .distinctBy { it.packageName }
+                    .take(settingsState.dockCount)
+                    .map { it.packageName }
+                settingsState = settingsState.copy(dockPackages = initialDock)
+                prefs.saveSettings(settingsState)
+            }
+        } catch (_: Throwable) {
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -159,25 +183,28 @@ class MainActivity : FragmentActivity() {
             }
         })
 
-        val pkgFilter = IntentFilter().apply {
-            addAction(Intent.ACTION_PACKAGE_ADDED)
-            addAction(Intent.ACTION_PACKAGE_REMOVED)
-            addAction(Intent.ACTION_PACKAGE_CHANGED)
-            addDataScheme("package")
-        }
-        val screenFilter = IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_USER_PRESENT)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(systemReceiver, pkgFilter, Context.RECEIVER_EXPORTED)
-            registerReceiver(systemReceiver, screenFilter, Context.RECEIVER_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(systemReceiver, pkgFilter)
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(systemReceiver, screenFilter)
+        try {
+            val pkgFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_CHANGED)
+                addDataScheme("package")
+            }
+            val screenFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(systemReceiver, pkgFilter, Context.RECEIVER_EXPORTED)
+                registerReceiver(systemReceiver, screenFilter, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(systemReceiver, pkgFilter)
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(systemReceiver, screenFilter)
+            }
+        } catch (_: Throwable) {
         }
 
         setContent {
@@ -397,7 +424,7 @@ class MainActivity : FragmentActivity() {
                             appCardsState.toMutableList().apply { set(existingIdx, card) }
                         } else {
                             appCardsState + card
-                        }
+                        }.distinctBy { it.id }
                         appCardsState = updated
                         prefs.saveAppCards(updated)
                     },
@@ -470,10 +497,19 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         val prevLocation = locationPermissionGranted
-        refreshPermissionStates()
-        reloadAppsList()
+        try {
+            refreshPermissionStates()
+        } catch (_: Throwable) {
+        }
+        try {
+            reloadAppsList()
+        } catch (_: Throwable) {
+        }
         if (notificationAccessGranted) {
-            NotificationStore.requestRebind(this)
+            try {
+                NotificationStore.requestRebind(this)
+            } catch (_: Throwable) {
+            }
         }
         if (!prevLocation && locationPermissionGranted) {
             locationPermissionHint = null
@@ -518,18 +554,21 @@ class MainActivity : FragmentActivity() {
                 arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION),
                 REQUEST_CODE_LOCATION
             )
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             locationPermissionHint = "No se pudo abrir el diálogo del sistema. Activá Ubicación desde Ajustes."
         }
     }
 
     private fun reloadAppsList() {
-        webShortcutsState = prefs.loadWebShortcuts()
-        appsState = repository.loadLaunchableApps(
-            pinnedPackages = pinnedState,
-            focusMode = settingsState.focusMode,
-            savedWebShortcuts = webShortcutsState
-        )
+        try {
+            webShortcutsState = prefs.loadWebShortcuts()
+            appsState = repository.loadLaunchableApps(
+                pinnedPackages = pinnedState,
+                focusMode = settingsState.focusMode,
+                savedWebShortcuts = webShortcutsState
+            )
+        } catch (_: Throwable) {
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -545,15 +584,17 @@ class MainActivity : FragmentActivity() {
                     val sc = request.shortcutInfo
                     request.accept()
                     if (sc != null) {
-                        val idKey = "shortcut:${sc.`package`}:${sc.id}"
-                        val label = (sc.shortLabel ?: sc.longLabel ?: sc.`package`).toString().trim()
+                        val scPkg = sc.`package` ?: return true
+                        val scId = sc.id ?: return true
+                        val idKey = "shortcut:$scPkg:$scId"
+                        val label = (sc.shortLabel ?: sc.longLabel ?: scPkg).toString().trim()
                         if (label.isNotEmpty()) {
                             prefs.saveWebShortcut(
                                 SavedWebShortcut(
                                     idKey = idKey,
                                     label = label,
-                                    shortcutPackage = sc.`package`,
-                                    shortcutId = sc.id
+                                    shortcutPackage = scPkg,
+                                    shortcutId = scId
                                 )
                             )
                             reloadAppsList()
@@ -561,7 +602,7 @@ class MainActivity : FragmentActivity() {
                     }
                     return true
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         } else if (intent.action == "com.android.launcher.action.INSTALL_SHORTCUT") {
             try {
@@ -578,7 +619,7 @@ class MainActivity : FragmentActivity() {
                     reloadAppsList()
                     return true
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
         return false

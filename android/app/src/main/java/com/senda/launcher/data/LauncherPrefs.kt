@@ -18,13 +18,53 @@ class LauncherPrefs(context: Context) {
 
     private val prefs = context.getSharedPreferences("senda_launcher_prefs", Context.MODE_PRIVATE)
 
+    private fun safeString(key: String, default: String): String {
+        return try {
+            prefs.getString(key, default) ?: default
+        } catch (_: Throwable) {
+            default
+        }
+    }
+
+    private fun safeNullableString(key: String): String? {
+        return try {
+            prefs.getString(key, null)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun safeInt(key: String, default: Int): Int {
+        return try {
+            prefs.getInt(key, default)
+        } catch (_: Throwable) {
+            default
+        }
+    }
+
+    private fun safeLong(key: String, default: Long): Long {
+        return try {
+            prefs.getLong(key, default)
+        } catch (_: Throwable) {
+            default
+        }
+    }
+
+    private fun safeBoolean(key: String, default: Boolean): Boolean {
+        return try {
+            prefs.getBoolean(key, default)
+        } catch (_: Throwable) {
+            default
+        }
+    }
+
     fun loadSettings(): LauncherSettings {
-        val themeName = prefs.getString("theme", LauncherThemeMode.AMOLED.name) ?: LauncherThemeMode.AMOLED.name
-        val fontName = prefs.getString("font_scale", FontScaleMode.GRANDE.name) ?: FontScaleMode.GRANDE.name
-        val clockName = prefs.getString("clock_scale", ClockScaleMode.MEDIANO.name) ?: ClockScaleMode.MEDIANO.name
-        val lockStyleName = prefs.getString("lock_clock_style", LockClockStyleMode.IPHONE.name) ?: LockClockStyleMode.IPHONE.name
-        val iconName = prefs.getString("icon_style", IconStyleMode.ADAPTADO.name) ?: IconStyleMode.ADAPTADO.name
-        val sourceName = prefs.getString("weather_source", WeatherSourceMode.AUTO.name) ?: WeatherSourceMode.AUTO.name
+        val themeName = safeString("theme", LauncherThemeMode.AMOLED.name)
+        val fontName = safeString("font_scale", FontScaleMode.GRANDE.name)
+        val clockName = safeString("clock_scale", ClockScaleMode.MEDIANO.name)
+        val lockStyleName = safeString("lock_clock_style", LockClockStyleMode.IPHONE.name)
+        val iconName = safeString("icon_style", IconStyleMode.ADAPTADO.name)
+        val sourceName = safeString("weather_source", WeatherSourceMode.AUTO.name)
 
         val theme = LauncherThemeMode.entries.firstOrNull { it.name == themeName } ?: LauncherThemeMode.AMOLED
         val fontScale = FontScaleMode.entries.firstOrNull { it.name == fontName } ?: FontScaleMode.GRANDE
@@ -33,32 +73,33 @@ class LauncherPrefs(context: Context) {
         val iconStyle = IconStyleMode.entries.firstOrNull { it.name == iconName } ?: IconStyleMode.ADAPTADO
         val weatherSource = WeatherSourceMode.entries.firstOrNull { it.name == sourceName } ?: WeatherSourceMode.AUTO
 
-        val dockRaw = prefs.getString("dock_packages", "") ?: ""
+        val dockRaw = safeString("dock_packages", "")
         val dockList = dockRaw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
-        val drawerModeRaw = prefs.getString("drawer_view_mode", "categories") ?: "categories"
+        val drawerModeRaw = safeString("drawer_view_mode", "categories")
         val drawerViewMode = if (drawerModeRaw in listOf("categories", "az", "cards")) drawerModeRaw else "categories"
+        val rawDockCount = safeInt("dock_count", 4)
+        val dockCount = if (rawDockCount in listOf(0, 3, 4, 5)) rawDockCount else 4
 
         return LauncherSettings(
             theme = theme,
             fontScale = fontScale,
             clockScale = clockScale,
             iconStyle = iconStyle,
-            dockCount = prefs.getInt("dock_count", 4),
+            dockCount = dockCount,
             dockPackages = dockList,
             drawerViewMode = drawerViewMode,
-            showRecents = prefs.getBoolean("show_recents", true),
-            showNotificationsPanel = prefs.getBoolean("show_notifications_panel", true),
-            focusMode = prefs.getBoolean("focus_mode", false),
-            lockScreenEnabled = prefs.getBoolean("lock_enabled", true),
-            fingerprintUnlock = prefs.getBoolean("fingerprint_unlock", true),
+            showRecents = safeBoolean("show_recents", true),
+            showNotificationsPanel = safeBoolean("show_notifications_panel", true),
+            focusMode = safeBoolean("focus_mode", false),
+            lockScreenEnabled = safeBoolean("lock_enabled", true),
+            fingerprintUnlock = safeBoolean("fingerprint_unlock", true),
             lockClockStyle = lockClockStyle,
-            showWeather = prefs.getBoolean("show_weather", true),
-            weatherBesideClock = prefs.getBoolean("weather_beside_clock", false),
-            weatherCity = prefs.getString("weather_city", "") ?: "",
-            weatherFahrenheit = prefs.getBoolean("weather_fahrenheit", false),
+            showWeather = safeBoolean("show_weather", true),
+            weatherBesideClock = safeBoolean("weather_beside_clock", false),
+            weatherCity = safeString("weather_city", ""),
+            weatherFahrenheit = safeBoolean("weather_fahrenheit", false),
             weatherSource = weatherSource,
-            weatherAppPackage = prefs.getString("weather_app_package", "de.wetteronline.wetterapp")
-                ?: "de.wetteronline.wetterapp"
+            weatherAppPackage = safeString("weather_app_package", "de.wetteronline.wetterapp")
         )
     }
 
@@ -87,7 +128,11 @@ class LauncherPrefs(context: Context) {
     }
 
     fun loadPinnedPackages(): Set<String> {
-        val saved = prefs.getStringSet("pinned_packages", null)
+        val saved = try {
+            prefs.getStringSet("pinned_packages", null)?.toSet()
+        } catch (_: Throwable) {
+            null
+        }
         return saved ?: setOf(
             "com.google.android.dialer",
             "com.whatsapp",
@@ -99,11 +144,11 @@ class LauncherPrefs(context: Context) {
     }
 
     fun savePinnedPackages(packages: Set<String>) {
-        prefs.edit().putStringSet("pinned_packages", packages).apply()
+        prefs.edit().putStringSet("pinned_packages", packages.toSet()).apply()
     }
 
     fun loadRecentPackages(): List<String> {
-        val raw = prefs.getString("recent_packages", "") ?: ""
+        val raw = safeString("recent_packages", "")
         return raw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
     }
 
@@ -115,22 +160,26 @@ class LauncherPrefs(context: Context) {
     }
 
     fun loadCachedWeather(): WeatherInfo? {
-        if (!prefs.contains("wx_temp")) return null
-        val condition = prefs.getString("wx_cond", null) ?: return null
-        val city = prefs.getString("wx_city", null) ?: return null
-        val ts = prefs.getLong("wx_ts", 0L)
-        return WeatherInfo(
-            tempCelsius = prefs.getInt("wx_temp", 20),
-            condition = condition,
-            city = city,
-            updatedAtMillis = ts,
-            feelsLikeCelsius = if (prefs.contains("wx_feels")) prefs.getInt("wx_feels", 20) else null,
-            humidityPercent = if (prefs.contains("wx_hum")) prefs.getInt("wx_hum", 50) else null,
-            windKmh = if (prefs.contains("wx_wind")) prefs.getInt("wx_wind", 0) else null,
-            pressureHpa = if (prefs.contains("wx_press")) prefs.getInt("wx_press", 1013) else null,
-            tempMinCelsius = if (prefs.contains("wx_min")) prefs.getInt("wx_min", 15) else null,
-            tempMaxCelsius = if (prefs.contains("wx_max")) prefs.getInt("wx_max", 25) else null
-        )
+        return try {
+            if (!prefs.contains("wx_temp")) return null
+            val condition = safeNullableString("wx_cond") ?: return null
+            val city = safeNullableString("wx_city") ?: return null
+            val ts = safeLong("wx_ts", 0L)
+            WeatherInfo(
+                tempCelsius = safeInt("wx_temp", 20),
+                condition = condition,
+                city = city,
+                updatedAtMillis = ts,
+                feelsLikeCelsius = if (prefs.contains("wx_feels")) safeInt("wx_feels", 20) else null,
+                humidityPercent = if (prefs.contains("wx_hum")) safeInt("wx_hum", 50) else null,
+                windKmh = if (prefs.contains("wx_wind")) safeInt("wx_wind", 0) else null,
+                pressureHpa = if (prefs.contains("wx_press")) safeInt("wx_press", 1013) else null,
+                tempMinCelsius = if (prefs.contains("wx_min")) safeInt("wx_min", 15) else null,
+                tempMaxCelsius = if (prefs.contains("wx_max")) safeInt("wx_max", 25) else null
+            )
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     fun saveCachedWeather(info: WeatherInfo) {
@@ -149,7 +198,7 @@ class LauncherPrefs(context: Context) {
     }
 
     fun loadWebShortcuts(): List<SavedWebShortcut> {
-        val raw = prefs.getString("web_shortcuts_json", null) ?: return emptyList()
+        val raw = safeNullableString("web_shortcuts_json") ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
             val list = mutableListOf<SavedWebShortcut>()
@@ -169,8 +218,8 @@ class LauncherPrefs(context: Context) {
                     )
                 }
             }
-            list
-        } catch (_: Exception) {
+            list.distinctBy { it.idKey }
+        } catch (_: Throwable) {
             emptyList()
         }
     }
@@ -203,7 +252,7 @@ class LauncherPrefs(context: Context) {
     }
 
     fun loadAppCards(): List<AppCardItem> {
-        val raw = prefs.getString("app_cards_json", null) ?: return emptyList()
+        val raw = safeNullableString("app_cards_json") ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
             val result = mutableListOf<AppCardItem>()
@@ -218,18 +267,18 @@ class LauncherPrefs(context: Context) {
                     if (pkg.isNotEmpty()) pkgs.add(pkg)
                 }
                 if (id.isNotEmpty() && title.isNotEmpty()) {
-                    result.add(AppCardItem(id = id, title = title, packageNames = pkgs))
+                    result.add(AppCardItem(id = id, title = title, packageNames = pkgs.distinct()))
                 }
             }
-            result
-        } catch (_: Exception) {
+            result.distinctBy { it.id }
+        } catch (_: Throwable) {
             emptyList()
         }
     }
 
     fun saveAppCards(cards: List<AppCardItem>) {
         val arr = JSONArray()
-        cards.forEach { card ->
+        cards.distinctBy { it.id }.forEach { card ->
             val pkgArr = JSONArray()
             card.packageNames.forEach { pkgArr.put(it) }
             arr.put(

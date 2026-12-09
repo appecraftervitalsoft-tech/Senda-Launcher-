@@ -31,7 +31,7 @@ object AutoCategorizer {
     )
 
     fun classify(label: String, appInfo: ApplicationInfo): Pair<AppCategory, String> {
-        val pkg = appInfo.packageName.lowercase()
+        val pkg = (appInfo.packageName ?: "").lowercase()
         val name = label.lowercase()
 
         for ((prefixes, category) in packageRules) {
@@ -42,19 +42,22 @@ object AutoCategorizer {
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val apiCategory = when (appInfo.category) {
-                ApplicationInfo.CATEGORY_GAME -> AppCategory.JUEGOS
-                ApplicationInfo.CATEGORY_AUDIO,
-                ApplicationInfo.CATEGORY_VIDEO,
-                ApplicationInfo.CATEGORY_IMAGE -> AppCategory.MULTIMEDIA
-                ApplicationInfo.CATEGORY_SOCIAL -> AppCategory.SOCIAL
-                ApplicationInfo.CATEGORY_PRODUCTIVITY,
-                ApplicationInfo.CATEGORY_NEWS -> AppCategory.PRODUCTIVIDAD
-                ApplicationInfo.CATEGORY_MAPS -> AppCategory.VIAJES
-                else -> null
-            }
-            if (apiCategory != null) {
-                return apiCategory to "Android API"
+            try {
+                val apiCategory = when (appInfo.category) {
+                    ApplicationInfo.CATEGORY_GAME -> AppCategory.JUEGOS
+                    ApplicationInfo.CATEGORY_AUDIO,
+                    ApplicationInfo.CATEGORY_VIDEO,
+                    ApplicationInfo.CATEGORY_IMAGE -> AppCategory.MULTIMEDIA
+                    ApplicationInfo.CATEGORY_SOCIAL -> AppCategory.SOCIAL
+                    ApplicationInfo.CATEGORY_PRODUCTIVITY,
+                    ApplicationInfo.CATEGORY_NEWS -> AppCategory.PRODUCTIVIDAD
+                    ApplicationInfo.CATEGORY_MAPS -> AppCategory.VIAJES
+                    else -> null
+                }
+                if (apiCategory != null) {
+                    return apiCategory to "Android API"
+                }
+            } catch (_: Throwable) {
             }
         }
 
