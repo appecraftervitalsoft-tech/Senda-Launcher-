@@ -6,6 +6,7 @@ import com.senda.launcher.model.FontScaleMode
 import com.senda.launcher.model.IconStyleMode
 import com.senda.launcher.model.LauncherSettings
 import com.senda.launcher.model.LauncherThemeMode
+import com.senda.launcher.model.LockClockStyleMode
 import com.senda.launcher.model.SavedWebShortcut
 import com.senda.launcher.model.WeatherInfo
 import com.senda.launcher.model.WeatherSourceMode
@@ -20,12 +21,14 @@ class LauncherPrefs(context: Context) {
         val themeName = prefs.getString("theme", LauncherThemeMode.AMOLED.name) ?: LauncherThemeMode.AMOLED.name
         val fontName = prefs.getString("font_scale", FontScaleMode.GRANDE.name) ?: FontScaleMode.GRANDE.name
         val clockName = prefs.getString("clock_scale", ClockScaleMode.MEDIANO.name) ?: ClockScaleMode.MEDIANO.name
+        val lockStyleName = prefs.getString("lock_clock_style", LockClockStyleMode.IPHONE.name) ?: LockClockStyleMode.IPHONE.name
         val iconName = prefs.getString("icon_style", IconStyleMode.ADAPTADO.name) ?: IconStyleMode.ADAPTADO.name
         val sourceName = prefs.getString("weather_source", WeatherSourceMode.AUTO.name) ?: WeatherSourceMode.AUTO.name
 
         val theme = LauncherThemeMode.entries.firstOrNull { it.name == themeName } ?: LauncherThemeMode.AMOLED
         val fontScale = FontScaleMode.entries.firstOrNull { it.name == fontName } ?: FontScaleMode.GRANDE
         val clockScale = ClockScaleMode.entries.firstOrNull { it.name == clockName } ?: ClockScaleMode.MEDIANO
+        val lockClockStyle = LockClockStyleMode.entries.firstOrNull { it.name == lockStyleName } ?: LockClockStyleMode.IPHONE
         val iconStyle = IconStyleMode.entries.firstOrNull { it.name == iconName } ?: IconStyleMode.ADAPTADO
         val weatherSource = WeatherSourceMode.entries.firstOrNull { it.name == sourceName } ?: WeatherSourceMode.AUTO
 
@@ -44,7 +47,9 @@ class LauncherPrefs(context: Context) {
             focusMode = prefs.getBoolean("focus_mode", false),
             lockScreenEnabled = prefs.getBoolean("lock_enabled", true),
             fingerprintUnlock = prefs.getBoolean("fingerprint_unlock", true),
+            lockClockStyle = lockClockStyle,
             showWeather = prefs.getBoolean("show_weather", true),
+            weatherBesideClock = prefs.getBoolean("weather_beside_clock", false),
             weatherCity = prefs.getString("weather_city", "") ?: "",
             weatherFahrenheit = prefs.getBoolean("weather_fahrenheit", false),
             weatherSource = weatherSource,
@@ -58,6 +63,7 @@ class LauncherPrefs(context: Context) {
             .putString("theme", settings.theme.name)
             .putString("font_scale", settings.fontScale.name)
             .putString("clock_scale", settings.clockScale.name)
+            .putString("lock_clock_style", settings.lockClockStyle.name)
             .putString("icon_style", settings.iconStyle.name)
             .putInt("dock_count", settings.dockCount)
             .putString("dock_packages", settings.dockPackages.joinToString("|"))
@@ -67,6 +73,7 @@ class LauncherPrefs(context: Context) {
             .putBoolean("lock_enabled", settings.lockScreenEnabled)
             .putBoolean("fingerprint_unlock", settings.fingerprintUnlock)
             .putBoolean("show_weather", settings.showWeather)
+            .putBoolean("weather_beside_clock", settings.weatherBesideClock)
             .putString("weather_city", settings.weatherCity)
             .putBoolean("weather_fahrenheit", settings.weatherFahrenheit)
             .putString("weather_source", settings.weatherSource.name)

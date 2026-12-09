@@ -71,6 +71,15 @@ export function generateAndroidProjectFiles(
       ? 'ClockScaleMode.EXTRA'
       : 'ClockScaleMode.MEDIANO';
 
+  const kotlinLockClockEnum =
+    config.lockClockStyle === 'minimal'
+      ? 'LockClockStyleMode.MINIMAL'
+      : config.lockClockStyle === 'editorial'
+      ? 'LockClockStyleMode.EDITORIAL'
+      : config.lockClockStyle === 'compact'
+      ? 'LockClockStyleMode.COMPACTO'
+      : 'LockClockStyleMode.IPHONE';
+
   const warmthAlpha = ((config.readingWarmth / 100) * 0.24).toFixed(2);
   const safeLockMessage = config.lockMessage.replace(/"/g, '\\"');
   const safeWeatherCity = (config.weatherCity || '').replace(/"/g, '\\"');
@@ -282,11 +291,18 @@ enum class FontScaleMode(val labelEs: String, val itemSp: Int, val categorySp: I
     EXTRA("Extra", 28, 32)
 }
 
-enum class ClockScaleMode(val labelEs: String, val homeSp: Int, val lockSp: Int) {
-    CHICO("Chico", 32, 46),
-    MEDIANO("Mediano", 44, 60),
-    GRANDE("Grande", 58, 76),
-    EXTRA("Giga", 72, 92)
+enum class ClockScaleMode(val labelEs: String, val homeSp: Int, val lockSp: Int, val iphoneLockSp: Int) {
+    CHICO("Chico", 32, 46, 68),
+    MEDIANO("Mediano", 44, 60, 84),
+    GRANDE("Grande", 58, 76, 98),
+    EXTRA("Giga", 72, 92, 112)
+}
+
+enum class LockClockStyleMode(val labelEs: String) {
+    IPHONE("iPhone"),
+    MINIMAL("Minimal"),
+    EDITORIAL("Editorial"),
+    COMPACTO("Compacto")
 }
 
 enum class IconStyleMode(val labelEs: String) {
@@ -352,7 +368,9 @@ data class LauncherSettings(
     val focusMode: Boolean = ${config.focusMode},
     val lockScreenEnabled: Boolean = ${config.lockScreenEnabled},
     val fingerprintUnlock: Boolean = ${config.fingerprintUnlock},
+    val lockClockStyle: LockClockStyleMode = ${kotlinLockClockEnum},
     val showWeather: Boolean = ${config.showWeather},
+    val weatherBesideClock: Boolean = ${config.weatherBesideClock},
     val weatherCity: String = "${safeWeatherCity}",
     val weatherFahrenheit: Boolean = ${config.weatherUnit === 'F'},
     val weatherSource: WeatherSourceMode = ${kotlinWeatherSourceEnum},
@@ -690,6 +708,7 @@ import ${pkgId}.model.FontScaleMode
 import ${pkgId}.model.IconStyleMode
 import ${pkgId}.model.LauncherSettings
 import ${pkgId}.model.LauncherThemeMode
+import ${pkgId}.model.LockClockStyleMode
 import ${pkgId}.model.SavedWebShortcut
 import ${pkgId}.model.WeatherInfo
 import ${pkgId}.model.WeatherSourceMode
@@ -705,12 +724,14 @@ class LauncherPrefs(context: Context) {
         val themeName = prefs.getString("theme", defaults.theme.name) ?: defaults.theme.name
         val fontName = prefs.getString("font_scale", defaults.fontScale.name) ?: defaults.fontScale.name
         val clockName = prefs.getString("clock_scale", defaults.clockScale.name) ?: defaults.clockScale.name
+        val lockStyleName = prefs.getString("lock_clock_style", defaults.lockClockStyle.name) ?: defaults.lockClockStyle.name
         val iconName = prefs.getString("icon_style", defaults.iconStyle.name) ?: defaults.iconStyle.name
         val sourceName = prefs.getString("weather_source", defaults.weatherSource.name) ?: defaults.weatherSource.name
 
         val theme = LauncherThemeMode.entries.firstOrNull { it.name == themeName } ?: defaults.theme
         val fontScale = FontScaleMode.entries.firstOrNull { it.name == fontName } ?: defaults.fontScale
         val clockScale = ClockScaleMode.entries.firstOrNull { it.name == clockName } ?: defaults.clockScale
+        val lockClockStyle = LockClockStyleMode.entries.firstOrNull { it.name == lockStyleName } ?: defaults.lockClockStyle
         val iconStyle = IconStyleMode.entries.firstOrNull { it.name == iconName } ?: defaults.iconStyle
         val weatherSource = WeatherSourceMode.entries.firstOrNull { it.name == sourceName } ?: defaults.weatherSource
 
@@ -733,7 +754,9 @@ class LauncherPrefs(context: Context) {
             focusMode = prefs.getBoolean("focus_mode", defaults.focusMode),
             lockScreenEnabled = prefs.getBoolean("lock_enabled", defaults.lockScreenEnabled),
             fingerprintUnlock = prefs.getBoolean("fingerprint_unlock", defaults.fingerprintUnlock),
+            lockClockStyle = lockClockStyle,
             showWeather = prefs.getBoolean("show_weather", defaults.showWeather),
+            weatherBesideClock = prefs.getBoolean("weather_beside_clock", defaults.weatherBesideClock),
             weatherCity = prefs.getString("weather_city", defaults.weatherCity) ?: defaults.weatherCity,
             weatherFahrenheit = prefs.getBoolean("weather_fahrenheit", defaults.weatherFahrenheit),
             weatherSource = weatherSource,
@@ -747,6 +770,7 @@ class LauncherPrefs(context: Context) {
             .putString("theme", settings.theme.name)
             .putString("font_scale", settings.fontScale.name)
             .putString("clock_scale", settings.clockScale.name)
+            .putString("lock_clock_style", settings.lockClockStyle.name)
             .putString("icon_style", settings.iconStyle.name)
             .putInt("dock_count", settings.dockCount)
             .putString("dock_packages", settings.dockPackages.joinToString("|"))
@@ -756,6 +780,7 @@ class LauncherPrefs(context: Context) {
             .putBoolean("lock_enabled", settings.lockScreenEnabled)
             .putBoolean("fingerprint_unlock", settings.fingerprintUnlock)
             .putBoolean("show_weather", settings.showWeather)
+            .putBoolean("weather_beside_clock", settings.weatherBesideClock)
             .putString("weather_city", settings.weatherCity)
             .putBoolean("weather_fahrenheit", settings.weatherFahrenheit)
             .putString("weather_source", settings.weatherSource.name)
@@ -1650,6 +1675,16 @@ fun SettingsScreen(
 
                 if (settings.showWeather) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SettingsActionRow(
+                            title = "Icono de clima grande junto al reloj",
+                            value = if (settings.weatherBesideClock) "Activado" else "Desactivado",
+                            fgColor = fgColor,
+                            mutedColor = mutedColor,
+                            fontFamily = fontFamily,
+                            onClick = {
+                                onUpdateSettings(settings.copy(weatherBesideClock = !settings.weatherBesideClock))
+                            }
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1899,6 +1934,22 @@ fun SettingsScreen(
                     onClick = { onUpdateSettings(settings.copy(lockScreenEnabled = !settings.lockScreenEnabled)) }
                 )
                 if (settings.lockScreenEnabled) {
+                    OptionSectionTitle("Estilo del reloj de bloqueo", mutedColor, fontFamily)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LockClockStyleMode.entries.forEach { style ->
+                            ChoiceChip(
+                                label = style.labelEs,
+                                selected = settings.lockClockStyle == style,
+                                fgColor = fgColor,
+                                surfaceColor = surfaceColor,
+                                mutedColor = mutedColor,
+                                fontFamily = fontFamily,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onUpdateSettings(settings.copy(lockClockStyle = style)) }
+                            )
+                        }
+                    }
+
                     SettingsActionRow(
                         title = "Desbloqueo por huella",
                         value = if (!biometricAvailable) {
@@ -2249,55 +2300,123 @@ fun LauncherScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = timeFormat.format(now),
-                        color = fgColor,
-                        fontSize = clockSp.sp,
-                        lineHeight = (clockSp + 4).sp,
-                        fontFamily = fontFamily,
-                        fontWeight = FontWeight.Light,
-                        letterSpacing = (-1).sp
-                    )
-                    Text(
-                        text = dateFormat.format(now).replaceFirstChar { it.uppercase() },
-                        color = mutedColor,
-                        fontSize = 14.sp,
-                        fontFamily = fontFamily,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
-                    if (settings.showWeather) {
-                        val weatherLabel = if (weather != null) {
-                            val temp = if (settings.weatherFahrenheit) {
-                                (weather.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt()
-                            } else {
-                                weather.tempCelsius
-                            }
-                            val unit = if (settings.weatherFahrenheit) "°F" else "°C"
-                            "\$temp\$unit · \${weather.condition} · \${weather.city}"
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    val dateLabel = dateFormat.format(now).replaceFirstChar { it.uppercase() }
+                    val tempValue = weather?.let {
+                        if (settings.weatherFahrenheit) {
+                            (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt()
                         } else {
-                            "Clima · Toca para abrir o configurar"
+                            it.tempCelsius
                         }
+                    }
+                    val tempUnit = if (settings.weatherFahrenheit) "°F" else "°C"
+
+                    if (settings.showWeather && settings.weatherBesideClock) {
                         Row(
-                            modifier = Modifier
-                                .clickable(onClick = onWeatherClick)
-                                .padding(top = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            WeatherStatusIcon(
-                                condition = weather?.condition ?: "",
-                                tint = fgColor.copy(alpha = 0.8f),
-                                size = 16.dp
-                            )
                             Text(
-                                text = weatherLabel,
-                                color = mutedColor,
-                                fontSize = 13.sp,
+                                text = timeFormat.format(now),
+                                color = fgColor,
+                                fontSize = clockSp.sp,
+                                lineHeight = (clockSp + 4).sp,
                                 fontFamily = fontFamily,
+                                fontWeight = FontWeight.Light,
+                                letterSpacing = (-1).sp,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false
                             )
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .clickable(onClick = onWeatherClick),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                WeatherStatusIcon(
+                                    condition = weather?.condition ?: "",
+                                    tint = fgColor.copy(alpha = 0.88f),
+                                    size = 36.dp
+                                )
+                                Column {
+                                    Text(
+                                        text = if (tempValue != null) "\$tempValue\$tempUnit" else "Clima",
+                                        color = fgColor,
+                                        fontSize = 20.sp,
+                                        lineHeight = 22.sp,
+                                        fontFamily = fontFamily,
+                                        fontWeight = FontWeight.Light,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = weather?.condition ?: "Toca para ver",
+                                        color = mutedColor,
+                                        fontSize = 11.sp,
+                                        fontFamily = fontFamily,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = if (weather != null && weather.city.isNotBlank()) {
+                                "\$dateLabel · \${weather.city}"
+                            } else {
+                                dateLabel
+                            },
+                            color = mutedColor,
+                            fontSize = 13.sp,
+                            fontFamily = fontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    } else {
+                        Text(
+                            text = timeFormat.format(now),
+                            color = fgColor,
+                            fontSize = clockSp.sp,
+                            lineHeight = (clockSp + 4).sp,
+                            fontFamily = fontFamily,
+                            fontWeight = FontWeight.Light,
+                            letterSpacing = (-1).sp
+                        )
+                        Text(
+                            text = dateLabel,
+                            color = mutedColor,
+                            fontSize = 14.sp,
+                            fontFamily = fontFamily,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                        if (settings.showWeather) {
+                            val weatherLabel = if (weather != null && tempValue != null) {
+                                "\$tempValue\$tempUnit · \${weather.condition} · \${weather.city}"
+                            } else {
+                                "Clima · Toca para abrir o configurar"
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clickable(onClick = onWeatherClick)
+                                    .padding(top = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                WeatherStatusIcon(
+                                    condition = weather?.condition ?: "",
+                                    tint = fgColor.copy(alpha = 0.8f),
+                                    size = 16.dp
+                                )
+                                Text(
+                                    text = weatherLabel,
+                                    color = mutedColor,
+                                    fontSize = 13.sp,
+                                    fontFamily = fontFamily,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -3212,6 +3331,7 @@ import androidx.compose.ui.unit.sp
 import ${pkgId}.model.AppNotificationItem
 import ${pkgId}.model.ClockScaleMode
 import ${pkgId}.model.LauncherThemeMode
+import ${pkgId}.model.LockClockStyleMode
 import ${pkgId}.model.WeatherInfo
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -3222,6 +3342,7 @@ import kotlin.math.roundToInt
 fun LockScreen(
     theme: LauncherThemeMode,
     clockScale: ClockScaleMode,
+    lockClockStyle: LockClockStyleMode = ${kotlinLockClockEnum},
     weather: WeatherInfo?,
     showWeather: Boolean,
     weatherFahrenheit: Boolean,
@@ -3242,11 +3363,11 @@ fun LockScreen(
         LauncherThemeMode.EREADER -> listOf(Color(0xFFF0EEE6), Color(0xFFEAE6D9), Color(0xFF1D1C18), Color(0xFF5C584C))
         LauncherThemeMode.AMOLED -> listOf(Color(0xFF000000), Color(0xFF0E0E10), Color(0xFFF4F4F5), Color(0xFF71717A))
     }
-    val clockStyle = "${config.lockClockStyle}"
     val isEReader = theme == LauncherThemeMode.EREADER
     val fontFamily = if (isEReader) FontFamily.Serif else FontFamily.SansSerif
-    val clockFont = if (clockStyle == "editorial" || isEReader) FontFamily.Serif else FontFamily.SansSerif
-    val clockSp = if (clockStyle == "compact") (clockScale.lockSp - 12).coerceAtLeast(30) else clockScale.lockSp
+    val clockFont = if (lockClockStyle == LockClockStyleMode.EDITORIAL || isEReader) FontFamily.Serif else FontFamily.SansSerif
+    val isCompact = lockClockStyle == LockClockStyleMode.COMPACTO
+    val isIphone = lockClockStyle == LockClockStyleMode.IPHONE
     val warmthTint = Color(0xFFD99B3A).copy(alpha = if (isEReader) ${warmthAlpha}f else 0f)
 
     val timeFormat = remember { SimpleDateFormat("${config.clock24h ? 'HH:mm' : 'hh:mm a'}", Locale.getDefault()) }
@@ -3255,6 +3376,12 @@ fun LockScreen(
     var showAllNotifications by remember { mutableStateOf(false) }
     var swipeUpAccumulator by remember { mutableFloatStateOf(0f) }
     val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+    val timeText = timeFormat.format(now)
+    val dateText = dateFormat.format(now).replaceFirstChar { it.uppercase() }
+    val tempValue = weather?.let {
+        if (weatherFahrenheit) (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt() else it.tempCelsius
+    }
+    val tempUnit = if (weatherFahrenheit) "°F" else "°C"
 
     Box(
         modifier = Modifier
@@ -3283,61 +3410,116 @@ fun LockScreen(
                 .systemBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = if (clockStyle == "compact") Alignment.Start else Alignment.CenterHorizontally
+            horizontalAlignment = if (isCompact) Alignment.Start else Alignment.CenterHorizontally
         ) {
             Column(
-                modifier = Modifier.padding(top = 14.dp),
-                horizontalAlignment = if (clockStyle == "compact") Alignment.Start else Alignment.CenterHorizontally
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalAlignment = if (isCompact) Alignment.Start else Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = timeFormat.format(now),
-                    color = fgColor,
-                    fontSize = clockSp.sp,
-                    lineHeight = (clockSp + 4).sp,
-                    fontFamily = clockFont,
-                    fontWeight = if (clockStyle == "compact") FontWeight.SemiBold else FontWeight.Light
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = dateFormat.format(now).replaceFirstChar { it.uppercase() },
-                    color = mutedColor,
-                    fontSize = 14.sp,
-                    fontFamily = fontFamily
-                )
-                if (showWeather && weather != null) {
-                    val temp = if (weatherFahrenheit) {
-                        (weather.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt()
+                if (isIphone) {
+                    val baseIphoneSp = clockScale.iphoneLockSp
+                    val effectiveIphoneSp = if (timeText.length > 5) {
+                        (baseIphoneSp * 0.68f).roundToInt()
                     } else {
-                        weather.tempCelsius
+                        baseIphoneSp
                     }
-                    val unit = if (weatherFahrenheit) "°F" else "°C"
-                    Spacer(modifier = Modifier.height(6.dp))
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        WeatherStatusIcon(
-                            condition = weather.condition,
-                            tint = fgColor.copy(alpha = 0.85f),
-                            size = 16.dp
-                        )
                         Text(
-                            text = "\$temp\$unit · \${weather.condition} · \${weather.city}",
+                            text = dateText,
                             color = mutedColor,
-                            fontSize = 13.sp,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
                             fontFamily = fontFamily
                         )
+                        if (showWeather && weather != null && tempValue != null) {
+                            Text(
+                                text = "·",
+                                color = mutedColor,
+                                fontSize = 15.sp,
+                                fontFamily = fontFamily
+                            )
+                            WeatherStatusIcon(
+                                condition = weather.condition,
+                                tint = fgColor.copy(alpha = 0.82f),
+                                size = 15.dp
+                            )
+                            Text(
+                                text = "\$tempValue°",
+                                color = mutedColor,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = fontFamily
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = timeText,
+                        color = fgColor,
+                        fontSize = effectiveIphoneSp.sp,
+                        lineHeight = (effectiveIphoneSp + 2).sp,
+                        fontFamily = clockFont,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-2.5).sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                } else {
+                    val standardSp = if (isCompact) (clockScale.lockSp - 12).coerceAtLeast(30) else clockScale.lockSp
+                    Text(
+                        text = timeText,
+                        color = fgColor,
+                        fontSize = standardSp.sp,
+                        lineHeight = (standardSp + 4).sp,
+                        fontFamily = clockFont,
+                        fontWeight = when (lockClockStyle) {
+                            LockClockStyleMode.COMPACTO -> FontWeight.SemiBold
+                            LockClockStyleMode.EDITORIAL -> FontWeight.Normal
+                            else -> FontWeight.Light
+                        },
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = dateText,
+                        color = mutedColor,
+                        fontSize = 14.sp,
+                        fontFamily = fontFamily
+                    )
+                    if (showWeather && weather != null && tempValue != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            WeatherStatusIcon(
+                                condition = weather.condition,
+                                tint = fgColor.copy(alpha = 0.85f),
+                                size = 16.dp
+                            )
+                            Text(
+                                text = "\$tempValue\$tempUnit · \${weather.condition} · \${weather.city}",
+                                color = mutedColor,
+                                fontSize = 13.sp,
+                                fontFamily = fontFamily
+                            )
+                        }
                     }
                 }
                 ${
                   safeLockMessage.trim().length > 0
-                    ? `Spacer(modifier = Modifier.height(10.dp))
+                    ? `Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "${safeLockMessage}",
                     color = mutedColor,
                     fontSize = 12.sp,
                     fontFamily = fontFamily,
-                    textAlign = if (clockStyle == "compact") TextAlign.Start else TextAlign.Center
+                    textAlign = if (isCompact) TextAlign.Start else TextAlign.Center
                 )`
                     : ''
                 }
@@ -3879,6 +4061,7 @@ class MainActivity : FragmentActivity() {
                 LockScreen(
                     theme = settingsState.theme,
                     clockScale = settingsState.clockScale,
+                    lockClockStyle = settingsState.lockClockStyle,
                     weather = effectiveWeather,
                     showWeather = settingsState.showWeather,
                     weatherFahrenheit = settingsState.weatherFahrenheit,

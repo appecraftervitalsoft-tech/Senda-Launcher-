@@ -30,11 +30,18 @@ enum class FontScaleMode(val labelEs: String, val itemSp: Int, val categorySp: I
     EXTRA("Extra", 28, 32)
 }
 
-enum class ClockScaleMode(val labelEs: String, val homeSp: Int, val lockSp: Int) {
-    CHICO("Chico", 32, 46),
-    MEDIANO("Mediano", 44, 60),
-    GRANDE("Grande", 58, 76),
-    EXTRA("Giga", 72, 92)
+enum class ClockScaleMode(val labelEs: String, val homeSp: Int, val lockSp: Int, val iphoneLockSp: Int) {
+    CHICO("Chico", 32, 46, 68),
+    MEDIANO("Mediano", 44, 60, 84),
+    GRANDE("Grande", 58, 76, 98),
+    EXTRA("Giga", 72, 92, 112)
+}
+
+enum class LockClockStyleMode(val labelEs: String) {
+    IPHONE("iPhone"),
+    MINIMAL("Minimal"),
+    EDITORIAL("Editorial"),
+    COMPACTO("Compacto")
 }
 
 enum class IconStyleMode(val labelEs: String) {
@@ -100,7 +107,9 @@ data class LauncherSettings(
     val focusMode: Boolean = false,
     val lockScreenEnabled: Boolean = true,
     val fingerprintUnlock: Boolean = true,
+    val lockClockStyle: LockClockStyleMode = LockClockStyleMode.IPHONE,
     val showWeather: Boolean = true,
+    val weatherBesideClock: Boolean = false,
     val weatherCity: String = "",
     val weatherFahrenheit: Boolean = false,
     val weatherSource: WeatherSourceMode = WeatherSourceMode.AUTO,

@@ -83,6 +83,7 @@ export function StudioConfigPanel({
   ];
 
   const lockStyles: { id: LockClockStyle; label: string }[] = [
+    { id: 'iphone', label: 'iPhone' },
     { id: 'minimal', label: 'Minimal' },
     { id: 'editorial', label: 'Editorial' },
     { id: 'compact', label: 'Compacto' },
@@ -318,13 +319,13 @@ export function StudioConfigPanel({
           <div className="space-y-3 pt-1">
             <div className="space-y-1.5">
               <span className="text-xs font-medium text-zinc-700">Estilo del reloj</span>
-              <div className="grid grid-cols-3 gap-1 p-1 bg-zinc-200/70 rounded-lg">
+              <div className="grid grid-cols-4 gap-1 p-1 bg-zinc-200/70 rounded-lg">
                 {lockStyles.map((s) => (
                   <button
                     key={s.id}
                     type="button"
                     onClick={() => update('lockClockStyle', s.id)}
-                    className={`py-1.5 px-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    className={`py-1.5 px-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                       config.lockClockStyle === s.id
                         ? 'bg-white text-zinc-900 shadow-sm'
                         : 'text-zinc-600 hover:text-zinc-900'
@@ -429,7 +430,13 @@ export function StudioConfigPanel({
           onChange={(v) => update('showWeather', v)}
         />
         {config.showWeather && (
-          <div className="pt-1 pb-2 space-y-2">
+          <div className="pt-1 pb-2 space-y-2.5">
+            <ToggleRow
+              label="Icono de clima grande al lado del reloj"
+              hint="Muestra el estado y temperatura en grande junto a la hora"
+              checked={Boolean(config.weatherBesideClock)}
+              onChange={(v) => update('weatherBesideClock', v)}
+            />
             <div className="flex items-center gap-2">
               <input
                 type="text"

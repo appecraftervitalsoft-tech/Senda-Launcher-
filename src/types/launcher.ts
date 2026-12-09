@@ -34,7 +34,7 @@ export type IconStyleOption = 'adapted' | 'text-only' | 'original';
 
 export type WeatherSourceOption = 'auto' | 'ecmwf' | 'icon' | 'gfs' | 'metno';
 
-export type LockClockStyle = 'minimal' | 'editorial' | 'compact';
+export type LockClockStyle = 'iphone' | 'minimal' | 'editorial' | 'compact';
 
 export interface LauncherApp {
   id: string;
@@ -77,6 +77,7 @@ export interface LauncherConfig {
   showGreeting: boolean;
   clock24h: boolean;
   showWeather: boolean;
+  weatherBesideClock: boolean;
   weatherCity: string;
   weatherUnit: 'C' | 'F';
   weatherSource: WeatherSourceOption;

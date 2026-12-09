@@ -251,55 +251,123 @@ fun LauncherScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = timeFormat.format(now),
-                        color = fgColor,
-                        fontSize = clockSp.sp,
-                        lineHeight = (clockSp + 4).sp,
-                        fontFamily = fontFamily,
-                        fontWeight = FontWeight.Light,
-                        letterSpacing = (-1).sp
-                    )
-                    Text(
-                        text = dateFormat.format(now).replaceFirstChar { it.uppercase() },
-                        color = mutedColor,
-                        fontSize = 14.sp,
-                        fontFamily = fontFamily,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
-                    if (settings.showWeather) {
-                        val weatherLabel = if (weather != null) {
-                            val temp = if (settings.weatherFahrenheit) {
-                                (weather.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt()
-                            } else {
-                                weather.tempCelsius
-                            }
-                            val unit = if (settings.weatherFahrenheit) "°F" else "°C"
-                            "$temp$unit · ${weather.condition} · ${weather.city}"
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    val dateLabel = dateFormat.format(now).replaceFirstChar { it.uppercase() }
+                    val tempValue = weather?.let {
+                        if (settings.weatherFahrenheit) {
+                            (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt()
                         } else {
-                            "Clima · Toca para abrir o configurar"
+                            it.tempCelsius
                         }
+                    }
+                    val tempUnit = if (settings.weatherFahrenheit) "°F" else "°C"
+
+                    if (settings.showWeather && settings.weatherBesideClock) {
                         Row(
-                            modifier = Modifier
-                                .clickable(onClick = onWeatherClick)
-                                .padding(top = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            WeatherStatusIcon(
-                                condition = weather?.condition ?: "",
-                                tint = fgColor.copy(alpha = 0.8f),
-                                size = 16.dp
-                            )
                             Text(
-                                text = weatherLabel,
-                                color = mutedColor,
-                                fontSize = 13.sp,
+                                text = timeFormat.format(now),
+                                color = fgColor,
+                                fontSize = clockSp.sp,
+                                lineHeight = (clockSp + 4).sp,
                                 fontFamily = fontFamily,
+                                fontWeight = FontWeight.Light,
+                                letterSpacing = (-1).sp,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false
                             )
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .clickable(onClick = onWeatherClick),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                WeatherStatusIcon(
+                                    condition = weather?.condition ?: "",
+                                    tint = fgColor.copy(alpha = 0.88f),
+                                    size = 36.dp
+                                )
+                                Column {
+                                    Text(
+                                        text = if (tempValue != null) "$tempValue$tempUnit" else "Clima",
+                                        color = fgColor,
+                                        fontSize = 20.sp,
+                                        lineHeight = 22.sp,
+                                        fontFamily = fontFamily,
+                                        fontWeight = FontWeight.Light,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = weather?.condition ?: "Toca para ver",
+                                        color = mutedColor,
+                                        fontSize = 11.sp,
+                                        fontFamily = fontFamily,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = if (weather != null && weather.city.isNotBlank()) {
+                                "$dateLabel · ${weather.city}"
+                            } else {
+                                dateLabel
+                            },
+                            color = mutedColor,
+                            fontSize = 13.sp,
+                            fontFamily = fontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    } else {
+                        Text(
+                            text = timeFormat.format(now),
+                            color = fgColor,
+                            fontSize = clockSp.sp,
+                            lineHeight = (clockSp + 4).sp,
+                            fontFamily = fontFamily,
+                            fontWeight = FontWeight.Light,
+                            letterSpacing = (-1).sp
+                        )
+                        Text(
+                            text = dateLabel,
+                            color = mutedColor,
+                            fontSize = 14.sp,
+                            fontFamily = fontFamily,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                        if (settings.showWeather) {
+                            val weatherLabel = if (weather != null && tempValue != null) {
+                                "$tempValue$tempUnit · ${weather.condition} · ${weather.city}"
+                            } else {
+                                "Clima · Toca para abrir o configurar"
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clickable(onClick = onWeatherClick)
+                                    .padding(top = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                WeatherStatusIcon(
+                                    condition = weather?.condition ?: "",
+                                    tint = fgColor.copy(alpha = 0.8f),
+                                    size = 16.dp
+                                )
+                                Text(
+                                    text = weatherLabel,
+                                    color = mutedColor,
+                                    fontSize = 13.sp,
+                                    fontFamily = fontFamily,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

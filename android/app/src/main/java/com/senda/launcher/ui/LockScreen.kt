@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.senda.launcher.model.AppNotificationItem
 import com.senda.launcher.model.ClockScaleMode
 import com.senda.launcher.model.LauncherThemeMode
+import com.senda.launcher.model.LockClockStyleMode
 import com.senda.launcher.model.WeatherInfo
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -45,6 +46,7 @@ import kotlin.math.roundToInt
 fun LockScreen(
     theme: LauncherThemeMode,
     clockScale: ClockScaleMode,
+    lockClockStyle: LockClockStyleMode = LockClockStyleMode.IPHONE,
     weather: WeatherInfo?,
     showWeather: Boolean,
     weatherFahrenheit: Boolean,
@@ -96,65 +98,134 @@ fun LockScreen(
                 )
             }
     ) {
+        val isCompact = lockClockStyle == LockClockStyleMode.COMPACTO
+        val isIphone = lockClockStyle == LockClockStyleMode.IPHONE
+        val clockFont = if (lockClockStyle == LockClockStyleMode.EDITORIAL || theme == LauncherThemeMode.EREADER) {
+            FontFamily.Serif
+        } else {
+            FontFamily.SansSerif
+        }
+        val timeText = timeFormat.format(now)
+        val dateText = dateFormat.format(now).replaceFirstChar { it.uppercase() }
+        val tempValue = weather?.let {
+            if (weatherFahrenheit) (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt() else it.tempCelsius
+        }
+        val tempUnit = if (weatherFahrenheit) "°F" else "°C"
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = if (isCompact) Alignment.Start else Alignment.CenterHorizontally
         ) {
             Column(
-                modifier = Modifier.padding(top = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalAlignment = if (isCompact) Alignment.Start else Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = timeFormat.format(now),
-                    color = fgColor,
-                    fontSize = clockScale.lockSp.sp,
-                    lineHeight = (clockScale.lockSp + 4).sp,
-                    fontFamily = fontFamily,
-                    fontWeight = FontWeight.Light
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = dateFormat.format(now).replaceFirstChar { it.uppercase() },
-                    color = mutedColor,
-                    fontSize = 14.sp,
-                    fontFamily = fontFamily
-                )
-                if (showWeather && weather != null) {
-                    val temp = if (weatherFahrenheit) {
-                        (weather.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt()
+                if (isIphone) {
+                    val baseIphoneSp = clockScale.iphoneLockSp
+                    val effectiveIphoneSp = if (timeText.length > 5) {
+                        (baseIphoneSp * 0.68f).roundToInt()
                     } else {
-                        weather.tempCelsius
+                        baseIphoneSp
                     }
-                    val unit = if (weatherFahrenheit) "°F" else "°C"
-                    Spacer(modifier = Modifier.height(6.dp))
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        WeatherStatusIcon(
-                            condition = weather.condition,
-                            tint = fgColor.copy(alpha = 0.85f),
-                            size = 16.dp
-                        )
                         Text(
-                            text = "$temp$unit · ${weather.condition} · ${weather.city}",
+                            text = dateText,
                             color = mutedColor,
-                            fontSize = 13.sp,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
                             fontFamily = fontFamily
                         )
+                        if (showWeather && weather != null && tempValue != null) {
+                            Text(
+                                text = "·",
+                                color = mutedColor,
+                                fontSize = 15.sp,
+                                fontFamily = fontFamily
+                            )
+                            WeatherStatusIcon(
+                                condition = weather.condition,
+                                tint = fgColor.copy(alpha = 0.82f),
+                                size = 15.dp
+                            )
+                            Text(
+                                text = "$tempValue°",
+                                color = mutedColor,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = fontFamily
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = timeText,
+                        color = fgColor,
+                        fontSize = effectiveIphoneSp.sp,
+                        lineHeight = (effectiveIphoneSp + 2).sp,
+                        fontFamily = clockFont,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-2.5).sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                } else {
+                    val standardSp = if (isCompact) (clockScale.lockSp - 12).coerceAtLeast(30) else clockScale.lockSp
+                    Text(
+                        text = timeText,
+                        color = fgColor,
+                        fontSize = standardSp.sp,
+                        lineHeight = (standardSp + 4).sp,
+                        fontFamily = clockFont,
+                        fontWeight = when (lockClockStyle) {
+                            LockClockStyleMode.COMPACTO -> FontWeight.SemiBold
+                            LockClockStyleMode.EDITORIAL -> FontWeight.Normal
+                            else -> FontWeight.Light
+                        },
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = dateText,
+                        color = mutedColor,
+                        fontSize = 14.sp,
+                        fontFamily = fontFamily
+                    )
+                    if (showWeather && weather != null && tempValue != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            WeatherStatusIcon(
+                                condition = weather.condition,
+                                tint = fgColor.copy(alpha = 0.85f),
+                                size = 16.dp
+                            )
+                            Text(
+                                text = "$tempValue$tempUnit · ${weather.condition} · ${weather.city}",
+                                color = mutedColor,
+                                fontSize = 13.sp,
+                                fontFamily = fontFamily
+                            )
+                        }
                     }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Menos pantalla, más foco",
                     color = mutedColor,
                     fontSize = 12.sp,
                     fontFamily = fontFamily,
-                    textAlign = TextAlign.Center
+                    textAlign = if (isCompact) TextAlign.Start else TextAlign.Center
                 )
             }
 

@@ -416,6 +416,16 @@ fun SettingsScreen(
 
                 if (settings.showWeather) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SettingsActionRow(
+                            title = "Icono de clima grande junto al reloj",
+                            value = if (settings.weatherBesideClock) "Activado" else "Desactivado",
+                            fgColor = fgColor,
+                            mutedColor = mutedColor,
+                            fontFamily = fontFamily,
+                            onClick = {
+                                onUpdateSettings(settings.copy(weatherBesideClock = !settings.weatherBesideClock))
+                            }
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -665,6 +675,22 @@ fun SettingsScreen(
                     onClick = { onUpdateSettings(settings.copy(lockScreenEnabled = !settings.lockScreenEnabled)) }
                 )
                 if (settings.lockScreenEnabled) {
+                    OptionSectionTitle("Estilo del reloj de bloqueo", mutedColor, fontFamily)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LockClockStyleMode.entries.forEach { style ->
+                            ChoiceChip(
+                                label = style.labelEs,
+                                selected = settings.lockClockStyle == style,
+                                fgColor = fgColor,
+                                surfaceColor = surfaceColor,
+                                mutedColor = mutedColor,
+                                fontFamily = fontFamily,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onUpdateSettings(settings.copy(lockClockStyle = style)) }
+                            )
+                        }
+                    }
+
                     SettingsActionRow(
                         title = "Desbloqueo por huella",
                         value = if (!biometricAvailable) {

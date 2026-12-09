@@ -227,6 +227,7 @@ class MainActivity : FragmentActivity() {
                 LockScreen(
                     theme = settingsState.theme,
                     clockScale = settingsState.clockScale,
+                    lockClockStyle = settingsState.lockClockStyle,
                     weather = effectiveWeather,
                     showWeather = settingsState.showWeather,
                     weatherFahrenheit = settingsState.weatherFahrenheit,

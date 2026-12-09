@@ -36,6 +36,7 @@ import type {
   LauncherApp,
   LauncherConfig,
   LauncherTheme,
+  LockClockStyle,
 } from '../types/launcher';
 import { ALL_CATEGORIES } from '../utils/categorizer';
 import { AppIconGlyph } from './AppIconGlyph';
@@ -372,17 +373,34 @@ export function PhoneSimulator({
   }, [config.fontScale]);
 
   const clockMetrics = useMemo(() => {
+    const is12h = !config.clock24h;
     switch (config.clockScale ?? 'medium') {
       case 'small':
-        return { home: 'text-[28px]', lock: 'text-[44px]' };
+        return {
+          home: 'text-[28px]',
+          lock: 'text-[44px]',
+          iphoneLock: is12h ? 'text-[46px]' : 'text-[64px]',
+        };
       case 'medium':
-        return { home: 'text-[38px]', lock: 'text-[58px]' };
+        return {
+          home: 'text-[38px]',
+          lock: 'text-[58px]',
+          iphoneLock: is12h ? 'text-[56px]' : 'text-[80px]',
+        };
       case 'large':
-        return { home: 'text-[48px]', lock: 'text-[72px]' };
+        return {
+          home: 'text-[48px]',
+          lock: 'text-[72px]',
+          iphoneLock: is12h ? 'text-[64px]' : 'text-[92px]',
+        };
       case 'xlarge':
-        return { home: 'text-[58px]', lock: 'text-[84px]' };
+        return {
+          home: 'text-[58px]',
+          lock: 'text-[84px]',
+          iphoneLock: is12h ? 'text-[70px]' : 'text-[102px]',
+        };
     }
-  }, [config.clockScale]);
+  }, [config.clockScale, config.clock24h]);
 
   const themeClasses = useMemo(() => {
     if (config.theme === 'ereader') {
@@ -659,38 +677,79 @@ export function PhoneSimulator({
                 className={`shrink-0 ${
                   config.lockClockStyle === 'compact'
                     ? 'text-left space-y-1.5'
-                    : 'text-center space-y-1.5'
+                    : 'text-center space-y-1'
                 }`}
               >
-                <div className={`inline-flex items-center gap-1.5 text-[11px] ${themeClasses.muted}`}>
-                  <Lock className="w-3 h-3" />
-                  <span>Bloqueado</span>
-                </div>
+                {config.lockClockStyle === 'iphone' ? (
+                  <>
+                    <div
+                      className={`inline-flex flex-wrap items-center justify-center gap-1.5 text-[13px] font-medium ${themeClasses.muted}`}
+                    >
+                      <Lock className="w-3 h-3 shrink-0 opacity-80" />
+                      <span>
+                        {dateString}
+                        {isEReader ? ' · Modo lectura' : ''}
+                      </span>
+                      {config.showWeather && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <WeatherConditionIcon
+                              condition={weather.condition}
+                              className="w-3.5 h-3.5 shrink-0"
+                            />
+                            <span>
+                              {config.weatherUnit === 'F'
+                                ? Math.round((weather.tempC * 9) / 5 + 32)
+                                : weather.tempC}
+                              °
+                            </span>
+                          </span>
+                        </>
+                      )}
+                    </div>
 
-                <div
-                  className={`tabular-nums leading-none ${clockMetrics.lock} ${
-                    config.lockClockStyle === 'editorial'
-                      ? 'font-serif font-normal tracking-tight'
-                      : config.lockClockStyle === 'compact'
-                      ? 'font-semibold tracking-tight'
-                      : 'font-light tracking-tight'
-                  }`}
-                >
-                  {timeString}
-                </div>
+                    <div
+                      className={`tabular-nums leading-[0.95] whitespace-nowrap font-semibold tracking-[-0.04em] pt-0.5 ${
+                        clockMetrics.iphoneLock
+                      } ${isEReader ? 'font-serif' : ''}`}
+                    >
+                      {timeString}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className={`inline-flex items-center gap-1.5 text-[11px] ${themeClasses.muted}`}>
+                      <Lock className="w-3 h-3" />
+                      <span>Bloqueado</span>
+                    </div>
 
-                <div className={`text-xs ${themeClasses.muted}`}>
-                  {dateString}
-                  {isEReader ? ' · Modo lectura' : ''}
-                </div>
+                    <div
+                      className={`tabular-nums leading-none ${clockMetrics.lock} ${
+                        config.lockClockStyle === 'editorial'
+                          ? 'font-serif font-normal tracking-tight'
+                          : config.lockClockStyle === 'compact'
+                          ? 'font-semibold tracking-tight'
+                          : 'font-light tracking-tight'
+                      }`}
+                    >
+                      {timeString}
+                    </div>
 
-                {config.showWeather && (
-                  <div
-                    className={`pt-0.5 inline-flex items-center gap-1.5 text-xs ${themeClasses.muted}`}
-                  >
-                    <WeatherConditionIcon condition={weather.condition} className="w-4 h-4 shrink-0" />
-                    <span>{formatWeatherText()}</span>
-                  </div>
+                    <div className={`text-xs ${themeClasses.muted}`}>
+                      {dateString}
+                      {isEReader ? ' · Modo lectura' : ''}
+                    </div>
+
+                    {config.showWeather && (
+                      <div
+                        className={`pt-0.5 inline-flex items-center gap-1.5 text-xs ${themeClasses.muted}`}
+                      >
+                        <WeatherConditionIcon condition={weather.condition} className="w-4 h-4 shrink-0" />
+                        <span>{formatWeatherText()}</span>
+                      </div>
+                    )}
+                  </>
                 )}
 
                 {config.lockMessage.trim() && (
@@ -1047,6 +1106,22 @@ export function PhoneSimulator({
 
                   {config.showWeather && (
                     <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeConfig({
+                            ...config,
+                            weatherBesideClock: !config.weatherBesideClock,
+                          })
+                        }
+                        className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border ${themeClasses.surface}`}
+                      >
+                        <span className="font-medium">Clima grande junto al reloj</span>
+                        <span className={themeClasses.muted}>
+                          {config.weatherBesideClock ? 'Sí' : 'No'}
+                        </span>
+                      </button>
+
                       <div className="flex items-center gap-1.5">
                         <input
                           type="text"
@@ -1100,21 +1175,54 @@ export function PhoneSimulator({
                   </button>
 
                   {config.lockScreenEnabled && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeConfig({
-                          ...config,
-                          fingerprintUnlock: !config.fingerprintUnlock,
-                        })
-                      }
-                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border ${themeClasses.surface}`}
-                    >
-                      <span className="font-medium">Desbloqueo por huella</span>
-                      <span className={themeClasses.muted}>
-                        {config.fingerprintUnlock ? 'Activo' : 'No'}
-                      </span>
-                    </button>
+                    <>
+                      <div className="space-y-1.5 pt-0.5">
+                        <div className={`font-medium ${themeClasses.muted}`}>
+                          Reloj en pantalla de bloqueo
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {(
+                            [
+                              ['iphone', 'iPhone'],
+                              ['minimal', 'Minimal'],
+                              ['editorial', 'Editorial'],
+                              ['compact', 'Compacto'],
+                            ] as [LockClockStyle, string][]
+                          ).map(([id, label]) => (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() =>
+                                onChangeConfig({ ...config, lockClockStyle: id })
+                              }
+                              className={`py-2 rounded-lg border font-medium text-[11px] ${
+                                config.lockClockStyle === id
+                                  ? themeClasses.toast
+                                  : themeClasses.surface
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeConfig({
+                            ...config,
+                            fingerprintUnlock: !config.fingerprintUnlock,
+                          })
+                        }
+                        className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border ${themeClasses.surface}`}
+                      >
+                        <span className="font-medium">Desbloqueo por huella</span>
+                        <span className={themeClasses.muted}>
+                          {config.fingerprintUnlock ? 'Activo' : 'No'}
+                        </span>
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -1345,46 +1453,106 @@ export function PhoneSimulator({
                 setHomeDragUpPx(0);
               }}
             >
-              {/* Clock & Minimalist Header + Weather + Opciones button */}
-              <div className="relative z-10 px-6 pt-3 pb-2.5 flex items-start justify-between shrink-0">
-                <div>
-                  <div className={`${clockMetrics.home} leading-none font-light tracking-tight tabular-nums`}>
-                    {timeString}
-                  </div>
-                  <div className={`mt-1.5 flex items-center gap-1.5 text-xs ${themeClasses.muted}`}>
-                    <span>{dateString}</span>
-                    {config.focusMode && (
-                      <>
+              {/* Clock & Minimalist Header + Weather + Settings gear button */}
+              <div className="relative z-10 px-6 pt-3 pb-2.5 flex items-start justify-between gap-2 shrink-0">
+                <div className="min-w-0 flex-1">
+                  {config.showWeather && config.weatherBesideClock ? (
+                    <>
+                      <div className="flex items-center gap-3.5">
+                        <div className={`${clockMetrics.home} leading-none font-light tracking-tight tabular-nums shrink-0`}>
+                          {timeString}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const weatherApp = apps.find(
+                              (a) => a.packageName === config.weatherAppPackage
+                            );
+                            if (weatherApp) {
+                              handleOpenApp(weatherApp);
+                            } else {
+                              setPhoneSubView('settings');
+                            }
+                          }}
+                          title="Abrir app del clima"
+                          className="min-w-0 flex items-center gap-2 text-left hover:opacity-85 transition-opacity"
+                        >
+                          <WeatherConditionIcon
+                            condition={weather.condition}
+                            className="w-8 h-8 shrink-0 opacity-90"
+                          />
+                          <div className="min-w-0 leading-tight">
+                            <div className="text-[19px] font-light tabular-nums leading-none">
+                              {config.weatherUnit === 'F'
+                                ? Math.round((weather.tempC * 9) / 5 + 32)
+                                : weather.tempC}
+                              °{config.weatherUnit}
+                            </div>
+                            <div className={`mt-0.5 text-[10px] truncate ${themeClasses.muted}`}>
+                              {weather.condition}
+                            </div>
+                          </div>
+                        </button>
+                      </div>
+                      <div className={`mt-1.5 flex items-center gap-1.5 text-xs flex-wrap ${themeClasses.muted}`}>
+                        <span>{dateString}</span>
                         <span aria-hidden="true">·</span>
-                        <span>Enfoque</span>
-                      </>
-                    )}
-                    {isEReader && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>E-Reader</span>
-                      </>
-                    )}
-                  </div>
-                  {config.showWeather && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const weatherApp = apps.find(
-                          (a) => a.packageName === config.weatherAppPackage
-                        );
-                        if (weatherApp) {
-                          handleOpenApp(weatherApp);
-                        } else {
-                          setPhoneSubView('settings');
-                        }
-                      }}
-                      title="Abrir app del clima"
-                      className={`mt-1.5 inline-flex items-center gap-1.5 text-xs hover:opacity-100 ${themeClasses.muted}`}
-                    >
-                      <WeatherConditionIcon condition={weather.condition} className="w-4 h-4 shrink-0" />
-                      <span>{formatWeatherText()}</span>
-                    </button>
+                        <span className="truncate">{weather.city}</span>
+                        {config.focusMode && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>Enfoque</span>
+                          </>
+                        )}
+                        {isEReader && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>E-Reader</span>
+                          </>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className={`${clockMetrics.home} leading-none font-light tracking-tight tabular-nums`}>
+                        {timeString}
+                      </div>
+                      <div className={`mt-1.5 flex items-center gap-1.5 text-xs ${themeClasses.muted}`}>
+                        <span>{dateString}</span>
+                        {config.focusMode && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>Enfoque</span>
+                          </>
+                        )}
+                        {isEReader && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>E-Reader</span>
+                          </>
+                        )}
+                      </div>
+                      {config.showWeather && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const weatherApp = apps.find(
+                              (a) => a.packageName === config.weatherAppPackage
+                            );
+                            if (weatherApp) {
+                              handleOpenApp(weatherApp);
+                            } else {
+                              setPhoneSubView('settings');
+                            }
+                          }}
+                          title="Abrir app del clima"
+                          className={`mt-1.5 inline-flex items-center gap-1.5 text-xs hover:opacity-100 ${themeClasses.muted}`}
+                        >
+                          <WeatherConditionIcon condition={weather.condition} className="w-4 h-4 shrink-0" />
+                          <span>{formatWeatherText()}</span>
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -1393,7 +1561,7 @@ export function PhoneSimulator({
                   onClick={() => setPhoneSubView('settings')}
                   title="Opciones del launcher"
                   aria-label="Abrir opciones del launcher"
-                  className={`p-2 rounded-xl border ${themeClasses.surface} opacity-85 hover:opacity-100`}
+                  className={`p-2 rounded-xl border shrink-0 ${themeClasses.surface} opacity-85 hover:opacity-100`}
                 >
                   <Settings className="w-4 h-4" />
                 </button>
