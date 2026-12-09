@@ -34,8 +34,6 @@ const DEFAULT_CONFIG: LauncherConfig = {
     'com.spotify.music',
     'com.android.camera2',
   ],
-  drawerViewMode: 'categories',
-  appCards: [],
   showRecents: true,
   showNotificationsPanel: true,
   showCategoryCounts: true,
@@ -70,7 +68,6 @@ function sanitizeConfig(raw: unknown): LauncherConfig {
   const validClockScales = ['small', 'medium', 'large', 'xlarge'] as const;
   const validIconStyles = ['adapted', 'text-only', 'original'] as const;
   const validDockCounts = [0, 3, 4, 5] as const;
-  const validDrawerModes = ['categories', 'az', 'cards'] as const;
   const validWeatherSources = ['auto', 'ecmwf', 'icon', 'gfs', 'metno'] as const;
   const validLockStyles = ['iphone', 'minimal', 'editorial', 'compact'] as const;
 
@@ -85,13 +82,6 @@ function sanitizeConfig(raw: unknown): LauncherConfig {
     iconStyle: validIconStyles.includes(c.iconStyle as LauncherConfig['iconStyle']) ? (c.iconStyle as LauncherConfig['iconStyle']) : DEFAULT_CONFIG.iconStyle,
     dockCount: validDockCounts.includes(c.dockCount as LauncherConfig['dockCount']) ? (c.dockCount as LauncherConfig['dockCount']) : DEFAULT_CONFIG.dockCount,
     dockPackageNames: Array.isArray(c.dockPackageNames) ? c.dockPackageNames.filter((p): p is string => typeof p === 'string') : DEFAULT_CONFIG.dockPackageNames,
-    drawerViewMode: validDrawerModes.includes(c.drawerViewMode as LauncherConfig['drawerViewMode']) ? (c.drawerViewMode as LauncherConfig['drawerViewMode']) : DEFAULT_CONFIG.drawerViewMode,
-    appCards: Array.isArray(c.appCards)
-      ? c.appCards.filter(
-          (card): card is LauncherConfig['appCards'][number] =>
-            Boolean(card) && typeof card.id === 'string' && typeof card.title === 'string' && Array.isArray(card.packageNames)
-        )
-      : [],
     weatherCity: typeof c.weatherCity === 'string' ? c.weatherCity : DEFAULT_CONFIG.weatherCity,
     weatherUnit: c.weatherUnit === 'F' ? 'F' : 'C',
     weatherSource: validWeatherSources.includes(c.weatherSource as LauncherConfig['weatherSource']) ? (c.weatherSource as LauncherConfig['weatherSource']) : DEFAULT_CONFIG.weatherSource,

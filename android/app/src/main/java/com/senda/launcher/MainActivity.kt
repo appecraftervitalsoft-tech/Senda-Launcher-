@@ -4,14 +4,11 @@ import android.Manifest
 import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
-import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -20,11 +17,6 @@ import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -38,7 +30,6 @@ import androidx.fragment.app.FragmentActivity
 import com.senda.launcher.data.AppRepository
 import com.senda.launcher.data.LauncherPrefs
 import com.senda.launcher.data.WeatherRepository
-import com.senda.launcher.model.AppCardItem
 import com.senda.launcher.model.AppNotificationItem
 import com.senda.launcher.model.InstalledApp
 import com.senda.launcher.model.LauncherSettings
@@ -79,7 +70,6 @@ class MainActivity : FragmentActivity() {
     private var lockErrorHint by mutableStateOf<String?>(null)
     private var locationPermissionHint by mutableStateOf<String?>(null)
     private var webShortcutsState by mutableStateOf<List<SavedWebShortcut>>(emptyList())
-    private var appCardsState by mutableStateOf<List<AppCardItem>>(emptyList())
 
     companion object {
         private const val REQUEST_CODE_LOCATION = 401
@@ -151,24 +141,12 @@ class MainActivity : FragmentActivity() {
         prefs = LauncherPrefs(this)
         weatherRepository = WeatherRepository(this)
 
-        val previousCrash = SendaApplication.readCrashReport(this)
-        if (!previousCrash.isNullOrBlank()) {
-            showCrashRecoveryView(previousCrash)
-            return
-        }
-
-        startNormalLauncher()
-    }
-
-    private fun startNormalLauncher() {
-
         try {
             settingsState = prefs.loadSettings()
             pinnedState = prefs.loadPinnedPackages()
             recentPackagesState = prefs.loadRecentPackages()
             weatherState = prefs.loadCachedWeather()
             webShortcutsState = prefs.loadWebShortcuts()
-            appCardsState = prefs.loadAppCards()
         } catch (_: Throwable) {
         }
         try {
@@ -433,7 +411,6 @@ class MainActivity : FragmentActivity() {
                     apps = appsState,
                     recentApps = recentApps,
                     dockApps = dockApps,
-                    appCards = appCardsState,
                     settings = settingsState,
                     weather = effectiveWeather,
                     notifications = NotificationStore.notifications,
@@ -442,26 +419,6 @@ class MainActivity : FragmentActivity() {
                     homeResetSignal = homeResetSignal,
                     loadIcon = { pkg -> repository.getAppIcon(pkg) },
                     onDrawerOpenChange = { drawerOpenState = it },
-                    onDrawerModeChange = { mode ->
-                        val next = settingsState.copy(drawerViewMode = mode)
-                        settingsState = next
-                        prefs.saveSettings(next)
-                    },
-                    onSaveAppCard = { card ->
-                        val existingIdx = appCardsState.indexOfFirst { it.id == card.id }
-                        val updated = if (existingIdx >= 0) {
-                            appCardsState.toMutableList().apply { set(existingIdx, card) }
-                        } else {
-                            appCardsState + card
-                        }.distinctBy { it.id }
-                        appCardsState = updated
-                        prefs.saveAppCards(updated)
-                    },
-                    onDeleteAppCard = { cardId ->
-                        val updated = appCardsState.filterNot { it.id == cardId }
-                        appCardsState = updated
-                        prefs.saveAppCards(updated)
-                    },
                     onOpenSettings = { page ->
                         drawerOpenState = false
                         settingsPageState = page
@@ -499,73 +456,6 @@ class MainActivity : FragmentActivity() {
                 )
             }
         }
-    }
-
-    private fun showCrashRecoveryView(crashTrace: String) {
-        val density = resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * density).toInt()
-
-        val root = ScrollView(this).apply {
-            setBackgroundColor(AndroidColor.parseColor("#111317"))
-            isFillViewport = true
-        }
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(48), dp(24), dp(32))
-        }
-        val title = TextView(this).apply {
-            text = "Senda detectó un cierre inesperado"
-            setTextColor(AndroidColor.WHITE)
-            textSize = 20f
-            setPadding(0, 0, 0, dp(8))
-        }
-        val subtitle = TextView(this).apply {
-            text = "Podés reintentar, restablecer las preferencias o copiar el detalle técnico del error."
-            setTextColor(AndroidColor.parseColor("#94A3B8"))
-            textSize = 14f
-            setPadding(0, 0, 0, dp(16))
-        }
-        val retryBtn = Button(this).apply {
-            text = "Reintentar abrir Senda"
-            setOnClickListener {
-                SendaApplication.clearCrashReport(this@MainActivity)
-                startNormalLauncher()
-            }
-        }
-        val resetBtn = Button(this).apply {
-            text = "Restablecer configuración segura"
-            setOnClickListener {
-                SendaApplication.clearCrashReport(this@MainActivity)
-                prefs.resetAllSafe()
-                startNormalLauncher()
-            }
-        }
-        val copyBtn = Button(this).apply {
-            text = "Copiar detalle del error"
-            setOnClickListener {
-                try {
-                    val cm = getSystemService(ClipboardManager::class.java)
-                    cm?.setPrimaryClip(ClipData.newPlainText("Senda Error", crashTrace))
-                    Toast.makeText(this@MainActivity, "Error copiado", Toast.LENGTH_SHORT).show()
-                } catch (_: Throwable) {
-                }
-            }
-        }
-        val traceView = TextView(this).apply {
-            text = crashTrace
-            setTextColor(AndroidColor.parseColor("#E2E8F0"))
-            textSize = 11f
-            setTextIsSelectable(true)
-            setPadding(0, dp(16), 0, 0)
-        }
-        container.addView(title)
-        container.addView(subtitle)
-        container.addView(retryBtn)
-        container.addView(resetBtn)
-        container.addView(copyBtn)
-        container.addView(traceView)
-        root.addView(container)
-        setContentView(root)
     }
 
     override fun onNewIntent(intent: Intent) {
