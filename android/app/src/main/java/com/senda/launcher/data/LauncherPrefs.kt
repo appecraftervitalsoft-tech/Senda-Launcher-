@@ -104,27 +104,30 @@ class LauncherPrefs(context: Context) {
     }
 
     fun saveSettings(settings: LauncherSettings) {
-        prefs.edit()
-            .putString("theme", settings.theme.name)
-            .putString("font_scale", settings.fontScale.name)
-            .putString("clock_scale", settings.clockScale.name)
-            .putString("lock_clock_style", settings.lockClockStyle.name)
-            .putString("icon_style", settings.iconStyle.name)
-            .putInt("dock_count", settings.dockCount)
-            .putString("dock_packages", settings.dockPackages.joinToString("|"))
-            .putString("drawer_view_mode", settings.drawerViewMode)
-            .putBoolean("show_recents", settings.showRecents)
-            .putBoolean("show_notifications_panel", settings.showNotificationsPanel)
-            .putBoolean("focus_mode", settings.focusMode)
-            .putBoolean("lock_enabled", settings.lockScreenEnabled)
-            .putBoolean("fingerprint_unlock", settings.fingerprintUnlock)
-            .putBoolean("show_weather", settings.showWeather)
-            .putBoolean("weather_beside_clock", settings.weatherBesideClock)
-            .putString("weather_city", settings.weatherCity)
-            .putBoolean("weather_fahrenheit", settings.weatherFahrenheit)
-            .putString("weather_source", settings.weatherSource.name)
-            .putString("weather_app_package", settings.weatherAppPackage)
-            .apply()
+        try {
+            prefs.edit()
+                .putString("theme", settings.theme.name)
+                .putString("font_scale", settings.fontScale.name)
+                .putString("clock_scale", settings.clockScale.name)
+                .putString("lock_clock_style", settings.lockClockStyle.name)
+                .putString("icon_style", settings.iconStyle.name)
+                .putInt("dock_count", settings.dockCount)
+                .putString("dock_packages", settings.dockPackages.joinToString("|"))
+                .putString("drawer_view_mode", settings.drawerViewMode)
+                .putBoolean("show_recents", settings.showRecents)
+                .putBoolean("show_notifications_panel", settings.showNotificationsPanel)
+                .putBoolean("focus_mode", settings.focusMode)
+                .putBoolean("lock_enabled", settings.lockScreenEnabled)
+                .putBoolean("fingerprint_unlock", settings.fingerprintUnlock)
+                .putBoolean("show_weather", settings.showWeather)
+                .putBoolean("weather_beside_clock", settings.weatherBesideClock)
+                .putString("weather_city", settings.weatherCity)
+                .putBoolean("weather_fahrenheit", settings.weatherFahrenheit)
+                .putString("weather_source", settings.weatherSource.name)
+                .putString("weather_app_package", settings.weatherAppPackage)
+                .apply()
+        } catch (_: Throwable) {
+        }
     }
 
     fun loadPinnedPackages(): Set<String> {
@@ -144,7 +147,10 @@ class LauncherPrefs(context: Context) {
     }
 
     fun savePinnedPackages(packages: Set<String>) {
-        prefs.edit().putStringSet("pinned_packages", packages.toSet()).apply()
+        try {
+            prefs.edit().putStringSet("pinned_packages", packages.toSet()).apply()
+        } catch (_: Throwable) {
+        }
     }
 
     fun loadRecentPackages(): List<String> {
@@ -155,7 +161,10 @@ class LauncherPrefs(context: Context) {
     fun recordLaunch(packageName: String): List<String> {
         val current = loadRecentPackages().filter { it != packageName }
         val updated = (listOf(packageName) + current).take(3)
-        prefs.edit().putString("recent_packages", updated.joinToString("|")).apply()
+        try {
+            prefs.edit().putString("recent_packages", updated.joinToString("|")).apply()
+        } catch (_: Throwable) {
+        }
         return updated
     }
 
@@ -183,18 +192,21 @@ class LauncherPrefs(context: Context) {
     }
 
     fun saveCachedWeather(info: WeatherInfo) {
-        val editor = prefs.edit()
-            .putInt("wx_temp", info.tempCelsius)
-            .putString("wx_cond", info.condition)
-            .putString("wx_city", info.city)
-            .putLong("wx_ts", info.updatedAtMillis)
-        if (info.feelsLikeCelsius != null) editor.putInt("wx_feels", info.feelsLikeCelsius) else editor.remove("wx_feels")
-        if (info.humidityPercent != null) editor.putInt("wx_hum", info.humidityPercent) else editor.remove("wx_hum")
-        if (info.windKmh != null) editor.putInt("wx_wind", info.windKmh) else editor.remove("wx_wind")
-        if (info.pressureHpa != null) editor.putInt("wx_press", info.pressureHpa) else editor.remove("wx_press")
-        if (info.tempMinCelsius != null) editor.putInt("wx_min", info.tempMinCelsius) else editor.remove("wx_min")
-        if (info.tempMaxCelsius != null) editor.putInt("wx_max", info.tempMaxCelsius) else editor.remove("wx_max")
-        editor.apply()
+        try {
+            val editor = prefs.edit()
+                .putInt("wx_temp", info.tempCelsius)
+                .putString("wx_cond", info.condition)
+                .putString("wx_city", info.city)
+                .putLong("wx_ts", info.updatedAtMillis)
+            if (info.feelsLikeCelsius != null) editor.putInt("wx_feels", info.feelsLikeCelsius) else editor.remove("wx_feels")
+            if (info.humidityPercent != null) editor.putInt("wx_hum", info.humidityPercent) else editor.remove("wx_hum")
+            if (info.windKmh != null) editor.putInt("wx_wind", info.windKmh) else editor.remove("wx_wind")
+            if (info.pressureHpa != null) editor.putInt("wx_press", info.pressureHpa) else editor.remove("wx_press")
+            if (info.tempMinCelsius != null) editor.putInt("wx_min", info.tempMinCelsius) else editor.remove("wx_min")
+            if (info.tempMaxCelsius != null) editor.putInt("wx_max", info.tempMaxCelsius) else editor.remove("wx_max")
+            editor.apply()
+        } catch (_: Throwable) {
+        }
     }
 
     fun loadWebShortcuts(): List<SavedWebShortcut> {
@@ -236,19 +248,22 @@ class LauncherPrefs(context: Context) {
     }
 
     private fun persistWebShortcuts(items: List<SavedWebShortcut>) {
-        val arr = JSONArray()
-        items.forEach { item ->
-            arr.put(
-                JSONObject().apply {
-                    put("idKey", item.idKey)
-                    put("label", item.label)
-                    put("shortcutPackage", item.shortcutPackage ?: "")
-                    put("shortcutId", item.shortcutId ?: "")
-                    put("launchUri", item.launchUri ?: "")
-                }
-            )
+        try {
+            val arr = JSONArray()
+            items.forEach { item ->
+                arr.put(
+                    JSONObject().apply {
+                        put("idKey", item.idKey)
+                        put("label", item.label)
+                        put("shortcutPackage", item.shortcutPackage ?: "")
+                        put("shortcutId", item.shortcutId ?: "")
+                        put("launchUri", item.launchUri ?: "")
+                    }
+                )
+            }
+            prefs.edit().putString("web_shortcuts_json", arr.toString()).apply()
+        } catch (_: Throwable) {
         }
-        prefs.edit().putString("web_shortcuts_json", arr.toString()).apply()
     }
 
     fun loadAppCards(): List<AppCardItem> {
@@ -277,18 +292,28 @@ class LauncherPrefs(context: Context) {
     }
 
     fun saveAppCards(cards: List<AppCardItem>) {
-        val arr = JSONArray()
-        cards.distinctBy { it.id }.forEach { card ->
-            val pkgArr = JSONArray()
-            card.packageNames.forEach { pkgArr.put(it) }
-            arr.put(
-                JSONObject().apply {
-                    put("id", card.id)
-                    put("title", card.title)
-                    put("packageNames", pkgArr)
-                }
-            )
+        try {
+            val arr = JSONArray()
+            cards.distinctBy { it.id }.forEach { card ->
+                val pkgArr = JSONArray()
+                card.packageNames.forEach { pkgArr.put(it) }
+                arr.put(
+                    JSONObject().apply {
+                        put("id", card.id)
+                        put("title", card.title)
+                        put("packageNames", pkgArr)
+                    }
+                )
+            }
+            prefs.edit().putString("app_cards_json", arr.toString()).apply()
+        } catch (_: Throwable) {
         }
-        prefs.edit().putString("app_cards_json", arr.toString()).apply()
+    }
+
+    fun resetAllSafe() {
+        try {
+            prefs.edit().clear().commit()
+        } catch (_: Throwable) {
+        }
     }
 }

@@ -257,7 +257,8 @@ fun LauncherScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(bgColor)) {
-        val dateLabel = dateFormat.format(now).replaceFirstChar { it.uppercase() }
+        val timeText = runCatching { timeFormat.format(now) }.getOrDefault("--:--")
+        val dateLabel = runCatching { dateFormat.format(now).replaceFirstChar { it.uppercase() } }.getOrDefault("")
         val tempValue = weather?.let {
             if (settings.weatherFahrenheit) {
                 (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt()
@@ -360,7 +361,7 @@ fun LauncherScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = timeFormat.format(now),
+                            text = timeText,
                             color = fgColor,
                             fontSize = 86.sp,
                             lineHeight = 90.sp,
@@ -603,7 +604,7 @@ fun LauncherScreen(
                     ) {
                         val effectiveHomeSp = if (clockSp > 62) 62 else clockSp
                         Text(
-                            text = timeFormat.format(now),
+                            text = timeText,
                             color = fgColor,
                             fontSize = effectiveHomeSp.sp,
                             lineHeight = (effectiveHomeSp + 4).sp,
@@ -656,7 +657,7 @@ fun LauncherScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = timeFormat.format(now),
+                            text = timeText,
                             color = fgColor,
                             fontSize = clockSp.sp,
                             lineHeight = (clockSp + 4).sp,
@@ -1627,9 +1628,11 @@ fun LauncherScreen(
                                     }
                                 }
                             } else {
+                                val cardAppsByPkg = remember(allVisibleSorted) {
+                                    allVisibleSorted.associateBy { it.packageName }
+                                }
                                 items(appCards.distinctBy { it.id }, key = { "card_${it.id}" }) { card ->
-                                    val byPkg = allVisibleSorted.associateBy { it.packageName }
-                                    val cardApps = card.packageNames.mapNotNull { byPkg[it] }
+                                    val cardApps = card.packageNames.mapNotNull { cardAppsByPkg[it] }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -2136,7 +2139,9 @@ fun LauncherAppIcon(
     mutedColor: Color,
     loadIcon: (String) -> ImageBitmap?
 ) {
-    val bitmap = remember(packageName) { loadIcon(packageName) }
+    val bitmap = remember(packageName) {
+        runCatching { loadIcon(packageName) }.getOrNull()?.takeIf { it.width > 0 && it.height > 0 }
+    }
     val monoFilter = remember {
         ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
     }

@@ -130,19 +130,22 @@ class AppRepository(private val context: Context) {
         }
 
         // 4) Accesos web guardados desde el navegador o manualmente en Senda
-        for (saved in savedWebShortcuts) {
-            if (saved.idKey.isBlank() || saved.label.isBlank() || appMap.containsKey(saved.idKey)) continue
-            appMap[saved.idKey] = InstalledApp(
-                label = saved.label,
-                packageName = saved.idKey,
-                category = AppCategory.UTILIDADES,
-                matchReason = "App web / navegador",
-                isPinned = pinnedPackages.contains(saved.idKey),
-                isHidden = false,
-                shortcutPackage = saved.shortcutPackage,
-                shortcutId = saved.shortcutId,
-                launchUri = saved.launchUri
-            )
+        try {
+            for (saved in savedWebShortcuts) {
+                if (saved.idKey.isBlank() || saved.label.isBlank() || appMap.containsKey(saved.idKey)) continue
+                appMap[saved.idKey] = InstalledApp(
+                    label = saved.label,
+                    packageName = saved.idKey,
+                    category = AppCategory.UTILIDADES,
+                    matchReason = "App web / navegador",
+                    isPinned = pinnedPackages.contains(saved.idKey),
+                    isHidden = false,
+                    shortcutPackage = saved.shortcutPackage,
+                    shortcutId = saved.shortcutId,
+                    launchUri = saved.launchUri
+                )
+            }
+        } catch (_: Throwable) {
         }
 
         val sorted = appMap.values.sortedBy { it.label.lowercase() }
@@ -188,9 +191,6 @@ class AppRepository(private val context: Context) {
             if (drawable is BitmapDrawable) {
                 val bmp = drawable.bitmap
                 if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
-                    if (bmp.config == Bitmap.Config.ARGB_8888 && bmp.width <= 192 && bmp.height <= 192) {
-                        return bmp
-                    }
                     if (bmp.config != Bitmap.Config.HARDWARE && bmp.width <= 192 && bmp.height <= 192) {
                         bmp.copy(Bitmap.Config.ARGB_8888, false)?.let { return it }
                     }

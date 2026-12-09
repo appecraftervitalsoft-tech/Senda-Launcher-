@@ -133,6 +133,7 @@ export function generateAndroidProjectFiles(
     <uses-permission android:name="android.permission.USE_FINGERPRINT" />
 
     <application
+        android:name=".SendaApplication"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -845,27 +846,30 @@ class LauncherPrefs(context: Context) {
     }
 
     fun saveSettings(settings: LauncherSettings) {
-        prefs.edit()
-            .putString("theme", settings.theme.name)
-            .putString("font_scale", settings.fontScale.name)
-            .putString("clock_scale", settings.clockScale.name)
-            .putString("lock_clock_style", settings.lockClockStyle.name)
-            .putString("icon_style", settings.iconStyle.name)
-            .putInt("dock_count", settings.dockCount)
-            .putString("dock_packages", settings.dockPackages.joinToString("|"))
-            .putString("drawer_view_mode", settings.drawerViewMode)
-            .putBoolean("show_recents", settings.showRecents)
-            .putBoolean("show_notifications_panel", settings.showNotificationsPanel)
-            .putBoolean("focus_mode", settings.focusMode)
-            .putBoolean("lock_enabled", settings.lockScreenEnabled)
-            .putBoolean("fingerprint_unlock", settings.fingerprintUnlock)
-            .putBoolean("show_weather", settings.showWeather)
-            .putBoolean("weather_beside_clock", settings.weatherBesideClock)
-            .putString("weather_city", settings.weatherCity)
-            .putBoolean("weather_fahrenheit", settings.weatherFahrenheit)
-            .putString("weather_source", settings.weatherSource.name)
-            .putString("weather_app_package", settings.weatherAppPackage)
-            .apply()
+        try {
+            prefs.edit()
+                .putString("theme", settings.theme.name)
+                .putString("font_scale", settings.fontScale.name)
+                .putString("clock_scale", settings.clockScale.name)
+                .putString("lock_clock_style", settings.lockClockStyle.name)
+                .putString("icon_style", settings.iconStyle.name)
+                .putInt("dock_count", settings.dockCount)
+                .putString("dock_packages", settings.dockPackages.joinToString("|"))
+                .putString("drawer_view_mode", settings.drawerViewMode)
+                .putBoolean("show_recents", settings.showRecents)
+                .putBoolean("show_notifications_panel", settings.showNotificationsPanel)
+                .putBoolean("focus_mode", settings.focusMode)
+                .putBoolean("lock_enabled", settings.lockScreenEnabled)
+                .putBoolean("fingerprint_unlock", settings.fingerprintUnlock)
+                .putBoolean("show_weather", settings.showWeather)
+                .putBoolean("weather_beside_clock", settings.weatherBesideClock)
+                .putString("weather_city", settings.weatherCity)
+                .putBoolean("weather_fahrenheit", settings.weatherFahrenheit)
+                .putString("weather_source", settings.weatherSource.name)
+                .putString("weather_app_package", settings.weatherAppPackage)
+                .apply()
+        } catch (_: Throwable) {
+        }
     }
 
     fun loadPinnedPackages(): Set<String> {
@@ -880,7 +884,10 @@ class LauncherPrefs(context: Context) {
     }
 
     fun savePinnedPackages(packages: Set<String>) {
-        prefs.edit().putStringSet("pinned_packages", packages.toSet()).apply()
+        try {
+            prefs.edit().putStringSet("pinned_packages", packages.toSet()).apply()
+        } catch (_: Throwable) {
+        }
     }
 
     fun loadRecentPackages(): List<String> {
@@ -891,7 +898,10 @@ class LauncherPrefs(context: Context) {
     fun recordLaunch(packageName: String): List<String> {
         val current = loadRecentPackages().filter { it != packageName }
         val updated = (listOf(packageName) + current).take(3)
-        prefs.edit().putString("recent_packages", updated.joinToString("|")).apply()
+        try {
+            prefs.edit().putString("recent_packages", updated.joinToString("|")).apply()
+        } catch (_: Throwable) {
+        }
         return updated
     }
 
@@ -919,18 +929,21 @@ class LauncherPrefs(context: Context) {
     }
 
     fun saveCachedWeather(info: WeatherInfo) {
-        val editor = prefs.edit()
-            .putInt("wx_temp", info.tempCelsius)
-            .putString("wx_cond", info.condition)
-            .putString("wx_city", info.city)
-            .putLong("wx_ts", info.updatedAtMillis)
-        if (info.feelsLikeCelsius != null) editor.putInt("wx_feels", info.feelsLikeCelsius) else editor.remove("wx_feels")
-        if (info.humidityPercent != null) editor.putInt("wx_hum", info.humidityPercent) else editor.remove("wx_hum")
-        if (info.windKmh != null) editor.putInt("wx_wind", info.windKmh) else editor.remove("wx_wind")
-        if (info.pressureHpa != null) editor.putInt("wx_press", info.pressureHpa) else editor.remove("wx_press")
-        if (info.tempMinCelsius != null) editor.putInt("wx_min", info.tempMinCelsius) else editor.remove("wx_min")
-        if (info.tempMaxCelsius != null) editor.putInt("wx_max", info.tempMaxCelsius) else editor.remove("wx_max")
-        editor.apply()
+        try {
+            val editor = prefs.edit()
+                .putInt("wx_temp", info.tempCelsius)
+                .putString("wx_cond", info.condition)
+                .putString("wx_city", info.city)
+                .putLong("wx_ts", info.updatedAtMillis)
+            if (info.feelsLikeCelsius != null) editor.putInt("wx_feels", info.feelsLikeCelsius) else editor.remove("wx_feels")
+            if (info.humidityPercent != null) editor.putInt("wx_hum", info.humidityPercent) else editor.remove("wx_hum")
+            if (info.windKmh != null) editor.putInt("wx_wind", info.windKmh) else editor.remove("wx_wind")
+            if (info.pressureHpa != null) editor.putInt("wx_press", info.pressureHpa) else editor.remove("wx_press")
+            if (info.tempMinCelsius != null) editor.putInt("wx_min", info.tempMinCelsius) else editor.remove("wx_min")
+            if (info.tempMaxCelsius != null) editor.putInt("wx_max", info.tempMaxCelsius) else editor.remove("wx_max")
+            editor.apply()
+        } catch (_: Throwable) {
+        }
     }
 
     fun loadWebShortcuts(): List<SavedWebShortcut> {
@@ -972,19 +985,22 @@ class LauncherPrefs(context: Context) {
     }
 
     private fun persistWebShortcuts(items: List<SavedWebShortcut>) {
-        val arr = JSONArray()
-        items.forEach { item ->
-            arr.put(
-                JSONObject().apply {
-                    put("idKey", item.idKey)
-                    put("label", item.label)
-                    put("shortcutPackage", item.shortcutPackage ?: "")
-                    put("shortcutId", item.shortcutId ?: "")
-                    put("launchUri", item.launchUri ?: "")
-                }
-            )
+        try {
+            val arr = JSONArray()
+            items.forEach { item ->
+                arr.put(
+                    JSONObject().apply {
+                        put("idKey", item.idKey)
+                        put("label", item.label)
+                        put("shortcutPackage", item.shortcutPackage ?: "")
+                        put("shortcutId", item.shortcutId ?: "")
+                        put("launchUri", item.launchUri ?: "")
+                    }
+                )
+            }
+            prefs.edit().putString("web_shortcuts_json", arr.toString()).apply()
+        } catch (_: Throwable) {
         }
-        prefs.edit().putString("web_shortcuts_json", arr.toString()).apply()
     }
 
     fun loadAppCards(): List<AppCardItem> {
@@ -1016,19 +1032,29 @@ class LauncherPrefs(context: Context) {
     }
 
     fun saveAppCards(cards: List<AppCardItem>) {
-        val arr = JSONArray()
-        cards.distinctBy { it.id }.forEach { card ->
-            val pkgArr = JSONArray()
-            card.packageNames.forEach { pkgArr.put(it) }
-            arr.put(
-                JSONObject().apply {
-                    put("id", card.id)
-                    put("title", card.title)
-                    put("packageNames", pkgArr)
-                }
-            )
+        try {
+            val arr = JSONArray()
+            cards.distinctBy { it.id }.forEach { card ->
+                val pkgArr = JSONArray()
+                card.packageNames.forEach { pkgArr.put(it) }
+                arr.put(
+                    JSONObject().apply {
+                        put("id", card.id)
+                        put("title", card.title)
+                        put("packageNames", pkgArr)
+                    }
+                )
+            }
+            prefs.edit().putString("app_cards_json", arr.toString()).apply()
+        } catch (_: Throwable) {
         }
-        prefs.edit().putString("app_cards_json", arr.toString()).apply()
+    }
+
+    fun resetAllSafe() {
+        try {
+            prefs.edit().clear().commit()
+        } catch (_: Throwable) {
+        }
     }
 }
 `;
@@ -1326,19 +1352,22 @@ class AppRepository(private val context: Context) {
         } catch (_: Throwable) {
         }
 
-        for (saved in savedWebShortcuts) {
-            if (saved.idKey.isBlank() || saved.label.isBlank() || appMap.containsKey(saved.idKey)) continue
-            appMap[saved.idKey] = InstalledApp(
-                label = saved.label,
-                packageName = saved.idKey,
-                category = AppCategory.UTILIDADES,
-                matchReason = "App web / navegador",
-                isPinned = pinnedPackages.contains(saved.idKey),
-                isHidden = false,
-                shortcutPackage = saved.shortcutPackage,
-                shortcutId = saved.shortcutId,
-                launchUri = saved.launchUri
-            )
+        try {
+            for (saved in savedWebShortcuts) {
+                if (saved.idKey.isBlank() || saved.label.isBlank() || appMap.containsKey(saved.idKey)) continue
+                appMap[saved.idKey] = InstalledApp(
+                    label = saved.label,
+                    packageName = saved.idKey,
+                    category = AppCategory.UTILIDADES,
+                    matchReason = "App web / navegador",
+                    isPinned = pinnedPackages.contains(saved.idKey),
+                    isHidden = false,
+                    shortcutPackage = saved.shortcutPackage,
+                    shortcutId = saved.shortcutId,
+                    launchUri = saved.launchUri
+                )
+            }
+        } catch (_: Throwable) {
         }
 
         val sorted = appMap.values.sortedBy { it.label.lowercase() }
@@ -1384,9 +1413,6 @@ class AppRepository(private val context: Context) {
             if (drawable is BitmapDrawable) {
                 val bmp = drawable.bitmap
                 if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
-                    if (bmp.config == Bitmap.Config.ARGB_8888 && bmp.width <= 192 && bmp.height <= 192) {
-                        return bmp
-                    }
                     if (bmp.config != Bitmap.Config.HARDWARE && bmp.width <= 192 && bmp.height <= 192) {
                         bmp.copy(Bitmap.Config.ARGB_8888, false)?.let { return it }
                     }
@@ -2574,7 +2600,8 @@ fun LauncherScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(bgColor)) {
-        val dateLabel = dateFormat.format(now).replaceFirstChar { it.uppercase() }
+        val timeText = runCatching { timeFormat.format(now) }.getOrDefault("--:--")
+        val dateLabel = runCatching { dateFormat.format(now).replaceFirstChar { it.uppercase() } }.getOrDefault("")
         val tempValue = weather?.let {
             if (settings.weatherFahrenheit) {
                 (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt()
@@ -2670,7 +2697,7 @@ fun LauncherScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = timeFormat.format(now),
+                            text = timeText,
                             color = fgColor,
                             fontSize = 86.sp,
                             lineHeight = 90.sp,
@@ -2905,7 +2932,7 @@ fun LauncherScreen(
                     ) {
                         val effectiveHomeSp = if (clockSp > 62) 62 else clockSp
                         Text(
-                            text = timeFormat.format(now),
+                            text = timeText,
                             color = fgColor,
                             fontSize = effectiveHomeSp.sp,
                             lineHeight = (effectiveHomeSp + 4).sp,
@@ -2958,7 +2985,7 @@ fun LauncherScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = timeFormat.format(now),
+                            text = timeText,
                             color = fgColor,
                             fontSize = clockSp.sp,
                             lineHeight = (clockSp + 4).sp,
@@ -3906,9 +3933,11 @@ fun LauncherScreen(
                                     }
                                 }
                             } else {
+                                val cardAppsByPkg = remember(allVisibleSorted) {
+                                    allVisibleSorted.associateBy { it.packageName }
+                                }
                                 items(appCards.distinctBy { it.id }, key = { "card_\${it.id}" }) { card ->
-                                    val byPkg = allVisibleSorted.associateBy { it.packageName }
-                                    val cardApps = card.packageNames.mapNotNull { byPkg[it] }
+                                    val cardApps = card.packageNames.mapNotNull { cardAppsByPkg[it] }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -4410,7 +4439,9 @@ fun LauncherAppIcon(
     mutedColor: Color,
     loadIcon: (String) -> ImageBitmap?
 ) {
-    val bitmap = remember(packageName) { loadIcon(packageName) }
+    val bitmap = remember(packageName) {
+        runCatching { loadIcon(packageName) }.getOrNull()?.takeIf { it.width > 0 && it.height > 0 }
+    }
     val monoFilter = remember {
         ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
     }
@@ -4537,8 +4568,8 @@ fun LockScreen(
     var showAllNotifications by remember { mutableStateOf(false) }
     var swipeUpAccumulator by remember { mutableFloatStateOf(0f) }
     val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
-    val timeText = timeFormat.format(now)
-    val dateText = dateFormat.format(now).replaceFirstChar { it.uppercase() }
+    val timeText = runCatching { timeFormat.format(now) }.getOrDefault("--:--")
+    val dateText = runCatching { dateFormat.format(now).replaceFirstChar { it.uppercase() } }.getOrDefault("")
     val tempValue = weather?.let {
         if (weatherFahrenheit) (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt() else it.tempCelsius
     }
@@ -4771,7 +4802,7 @@ fun LockScreen(
 
                         visibleList.forEach { notif ->
                             val timeLabel = remember(notif.postTime) {
-                                timeFormat.format(Date(notif.postTime))
+                                runCatching { timeFormat.format(Date(notif.postTime)) }.getOrDefault("")
                             }
                             Column(
                                 modifier = Modifier
@@ -5032,17 +5063,84 @@ private fun FingerprintGlyph(tint: Color) {
 }
 `;
 
+  const applicationKt = `package ${pkgId}
+
+import android.app.Application
+import android.content.Context
+import android.util.Log
+import java.io.PrintWriter
+import java.io.StringWriter
+
+class SendaApplication : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val sw = StringWriter()
+                throwable.printStackTrace(PrintWriter(sw))
+                val trace = "Hilo: \${thread.name}\\n\${sw}".take(6000)
+                getSharedPreferences(CRASH_PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_LAST_CRASH, trace)
+                    .putLong(KEY_LAST_CRASH_AT, System.currentTimeMillis())
+                    .commit()
+                Log.e("SendaLauncher", "Uncaught exception", throwable)
+            } catch (_: Throwable) {
+            }
+            if (previousHandler != null && previousHandler !== Thread.getDefaultUncaughtExceptionHandler()) {
+                previousHandler.uncaughtException(thread, throwable)
+            } else {
+                android.os.Process.killProcess(android.os.Process.myPid())
+                kotlin.system.exitProcess(10)
+            }
+        }
+    }
+
+    companion object {
+        private const val CRASH_PREFS = "${slugBase}_crash_prefs"
+        private const val KEY_LAST_CRASH = "last_crash_trace"
+        private const val KEY_LAST_CRASH_AT = "last_crash_at"
+
+        fun readCrashReport(context: Context): String? {
+            return try {
+                val prefs = context.getSharedPreferences(CRASH_PREFS, Context.MODE_PRIVATE)
+                val trace = prefs.getString(KEY_LAST_CRASH, null)?.trim()
+                if (trace.isNullOrEmpty()) null else trace
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        fun clearCrashReport(context: Context) {
+            try {
+                context.getSharedPreferences(CRASH_PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .remove(KEY_LAST_CRASH)
+                    .remove(KEY_LAST_CRASH_AT)
+                    .commit()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+}
+`;
+
   const mainActivityKt = `package ${pkgId}
 
 import android.Manifest
 import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -5051,6 +5149,11 @@ import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -5086,6 +5189,7 @@ class MainActivity : FragmentActivity() {
     private var activeBiometricPrompt: BiometricPrompt? = null
     private var biometricPromptInFlight = false
     private var suppressAutoBiometricOnce = false
+    private var receiversRegistered = false
 
     private var appsState by mutableStateOf<List<InstalledApp>>(emptyList())
     private var settingsState by mutableStateOf(LauncherSettings())
@@ -5112,7 +5216,10 @@ class MainActivity : FragmentActivity() {
 
     private val roleRequestLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            refreshPermissionStates()
+            try {
+                refreshPermissionStates()
+            } catch (_: Throwable) {
+            }
         }
 
     private val systemReceiver = object : BroadcastReceiver() {
@@ -5172,6 +5279,16 @@ class MainActivity : FragmentActivity() {
         prefs = LauncherPrefs(this)
         weatherRepository = WeatherRepository(this)
 
+        val previousCrash = SendaApplication.readCrashReport(this)
+        if (!previousCrash.isNullOrBlank()) {
+            showCrashRecoveryView(previousCrash)
+            return
+        }
+
+        startNormalLauncher()
+    }
+
+    private fun startNormalLauncher() {
         try {
             settingsState = prefs.loadSettings()
             pinnedState = prefs.loadPinnedPackages()
@@ -5216,28 +5333,31 @@ class MainActivity : FragmentActivity() {
             }
         })
 
-        try {
-            val pkgFilter = IntentFilter().apply {
-                addAction(Intent.ACTION_PACKAGE_ADDED)
-                addAction(Intent.ACTION_PACKAGE_REMOVED)
-                addAction(Intent.ACTION_PACKAGE_CHANGED)
-                addDataScheme("package")
+        if (!receiversRegistered) {
+            try {
+                val pkgFilter = IntentFilter().apply {
+                    addAction(Intent.ACTION_PACKAGE_ADDED)
+                    addAction(Intent.ACTION_PACKAGE_REMOVED)
+                    addAction(Intent.ACTION_PACKAGE_CHANGED)
+                    addDataScheme("package")
+                }
+                val screenFilter = IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_USER_PRESENT)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    registerReceiver(systemReceiver, pkgFilter, Context.RECEIVER_EXPORTED)
+                    registerReceiver(systemReceiver, screenFilter, Context.RECEIVER_EXPORTED)
+                } else {
+                    @Suppress("UnspecifiedRegisterReceiverFlag")
+                    registerReceiver(systemReceiver, pkgFilter)
+                    @Suppress("UnspecifiedRegisterReceiverFlag")
+                    registerReceiver(systemReceiver, screenFilter)
+                }
+                receiversRegistered = true
+            } catch (_: Throwable) {
             }
-            val screenFilter = IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_USER_PRESENT)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(systemReceiver, pkgFilter, Context.RECEIVER_EXPORTED)
-                registerReceiver(systemReceiver, screenFilter, Context.RECEIVER_EXPORTED)
-            } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                registerReceiver(systemReceiver, pkgFilter)
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                registerReceiver(systemReceiver, screenFilter)
-            }
-        } catch (_: Throwable) {
         }
 
         setContent {
@@ -5247,15 +5367,18 @@ class MainActivity : FragmentActivity() {
                 settingsState.weatherSource,
                 weatherRefreshKey
             ) {
-                if (settingsState.showWeather) {
-                    val fresh = weatherRepository.fetchWeather(
-                        cityQuery = settingsState.weatherCity,
-                        source = settingsState.weatherSource
-                    )
-                    if (fresh != null) {
-                        weatherState = fresh
-                        prefs.saveCachedWeather(fresh)
+                try {
+                    if (settingsState.showWeather) {
+                        val fresh = weatherRepository.fetchWeather(
+                            cityQuery = settingsState.weatherCity,
+                            source = settingsState.weatherSource
+                        )
+                        if (fresh != null) {
+                            weatherState = fresh
+                            prefs.saveCachedWeather(fresh)
+                        }
                     }
+                } catch (_: Throwable) {
                 }
             }
 
@@ -5329,7 +5452,7 @@ class MainActivity : FragmentActivity() {
                     onQuickDialer = {
                         try {
                             startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        } catch (_: Exception) {
+                        } catch (_: Throwable) {
                         }
                     },
                     onQuickCamera = {
@@ -5338,7 +5461,7 @@ class MainActivity : FragmentActivity() {
                                 Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             )
-                        } catch (_: Exception) {
+                        } catch (_: Throwable) {
                         }
                     }
                 )
@@ -5505,25 +5628,98 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private fun showCrashRecoveryView(crashTrace: String) {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        val root = ScrollView(this).apply {
+            setBackgroundColor(AndroidColor.parseColor("#111317"))
+            isFillViewport = true
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(48), dp(24), dp(32))
+        }
+        val title = TextView(this).apply {
+            text = "Senda detectó un cierre inesperado"
+            setTextColor(AndroidColor.WHITE)
+            textSize = 20f
+            setPadding(0, 0, 0, dp(8))
+        }
+        val subtitle = TextView(this).apply {
+            text = "Podés reintentar, restablecer las preferencias o copiar el detalle técnico del error."
+            setTextColor(AndroidColor.parseColor("#94A3B8"))
+            textSize = 14f
+            setPadding(0, 0, 0, dp(16))
+        }
+        val retryBtn = Button(this).apply {
+            text = "Reintentar abrir Senda"
+            setOnClickListener {
+                SendaApplication.clearCrashReport(this@MainActivity)
+                startNormalLauncher()
+            }
+        }
+        val resetBtn = Button(this).apply {
+            text = "Restablecer configuración segura"
+            setOnClickListener {
+                SendaApplication.clearCrashReport(this@MainActivity)
+                prefs.resetAllSafe()
+                startNormalLauncher()
+            }
+        }
+        val copyBtn = Button(this).apply {
+            text = "Copiar detalle del error"
+            setOnClickListener {
+                try {
+                    val cm = getSystemService(ClipboardManager::class.java)
+                    cm?.setPrimaryClip(ClipData.newPlainText("Senda Error", crashTrace))
+                    Toast.makeText(this@MainActivity, "Error copiado", Toast.LENGTH_SHORT).show()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        val traceView = TextView(this).apply {
+            text = crashTrace
+            setTextColor(AndroidColor.parseColor("#E2E8F0"))
+            textSize = 11f
+            setTextIsSelectable(true)
+            setPadding(0, dp(16), 0, 0)
+        }
+        container.addView(title)
+        container.addView(subtitle)
+        container.addView(retryBtn)
+        container.addView(resetBtn)
+        container.addView(copyBtn)
+        container.addView(traceView)
+        root.addView(container)
+        setContentView(root)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
-        if (handleIncomingShortcutIntent(intent)) {
-            return
-        }
-        val isHomeGesture =
-            intent.hasCategory(Intent.CATEGORY_HOME) || intent.hasCategory(Intent.CATEGORY_LAUNCHER)
-        if (isHomeGesture) {
-            settingsPageState = null
-            drawerOpenState = false
-            homeResetSignal++
+        try {
+            setIntent(intent)
+            if (handleIncomingShortcutIntent(intent)) {
+                return
+            }
+            val isHomeGesture =
+                intent.hasCategory(Intent.CATEGORY_HOME) || intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+            if (isHomeGesture) {
+                settingsPageState = null
+                drawerOpenState = false
+                homeResetSignal++
+            }
+        } catch (_: Throwable) {
         }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && isLockedState && settingsState.lockScreenEnabled) {
-            mainHandler.postDelayed({ triggerFingerprintIfReady() }, 120L)
+        try {
+            if (hasFocus && isLockedState && settingsState.lockScreenEnabled) {
+                mainHandler.postDelayed({ triggerFingerprintIfReady() }, 120L)
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -5556,18 +5752,21 @@ class MainActivity : FragmentActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_CODE_LOCATION) {
-            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
-            locationPermissionGranted = granted || weatherRepository.hasLocationPermission()
-            if (locationPermissionGranted) {
-                locationPermissionHint = null
-                val updated = settingsState.copy(weatherCity = "")
-                settingsState = updated
-                prefs.saveSettings(updated)
-                weatherRefreshKey++
-            } else {
-                locationPermissionHint = "Android bloqueó el permiso de ubicación para Senda. Tocá abajo para activarlo en Ajustes."
+        try {
+            if (requestCode == REQUEST_CODE_LOCATION) {
+                val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                locationPermissionGranted = granted || weatherRepository.hasLocationPermission()
+                if (locationPermissionGranted) {
+                    locationPermissionHint = null
+                    val updated = settingsState.copy(weatherCity = "")
+                    settingsState = updated
+                    prefs.saveSettings(updated)
+                    weatherRefreshKey++
+                } else {
+                    locationPermissionHint = "Android bloqueó el permiso de ubicación para Senda. Tocá abajo para activarlo en Ajustes."
+                }
             }
+        } catch (_: Throwable) {
         }
     }
 
@@ -5659,19 +5858,22 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun triggerFingerprintIfReady() {
-        val pm = getSystemService(PowerManager::class.java)
-        val interactive = pm?.isInteractive ?: true
-        if (
-            interactive &&
-            hasWindowFocus() &&
-            isLockedState &&
-            settingsState.lockScreenEnabled &&
-            settingsState.fingerprintUnlock &&
-            biometricAvailable &&
-            !biometricPromptInFlight &&
-            !suppressAutoBiometricOnce
-        ) {
-            promptFingerprintUnlock { unlockScreen() }
+        try {
+            val pm = getSystemService(PowerManager::class.java)
+            val interactive = pm?.isInteractive ?: true
+            if (
+                interactive &&
+                hasWindowFocus() &&
+                isLockedState &&
+                settingsState.lockScreenEnabled &&
+                settingsState.fingerprintUnlock &&
+                biometricAvailable &&
+                !biometricPromptInFlight &&
+                !suppressAutoBiometricOnce
+            ) {
+                promptFingerprintUnlock { unlockScreen() }
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -5713,7 +5915,7 @@ class MainActivity : FragmentActivity() {
             val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
             val resolved = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
             resolved?.activityInfo?.packageName == packageName
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
@@ -5730,7 +5932,7 @@ class MainActivity : FragmentActivity() {
                     return
                 }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         openSettingsIntent(Settings.ACTION_HOME_SETTINGS)
     }
@@ -5741,7 +5943,7 @@ class MainActivity : FragmentActivity() {
             val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 BiometricManager.Authenticators.BIOMETRIC_WEAK
             manager.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
@@ -5795,7 +5997,7 @@ class MainActivity : FragmentActivity() {
                 .setNegativeButtonText("Cancelar")
                 .build()
             prompt.authenticate(info)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             biometricPromptInFlight = false
             activeBiometricPrompt = null
             unlockScreen()
@@ -5807,12 +6009,15 @@ class MainActivity : FragmentActivity() {
         suppressAutoBiometricOnce = false
         try {
             activeBiometricPrompt?.cancelAuthentication()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         activeBiometricPrompt = null
         isLockedState = false
         lockErrorHint = null
-        configureShowWhenLocked(false)
+        try {
+            configureShowWhenLocked(false)
+        } catch (_: Throwable) {
+        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val km = getSystemService(KeyguardManager::class.java)
@@ -5820,14 +6025,14 @@ class MainActivity : FragmentActivity() {
                     km.requestDismissKeyguard(this, null)
                 }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
     private fun openSettingsIntent(action: String) {
         try {
             startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             NotificationStore.openAppDetailsSettings(this)
         }
     }
@@ -5847,7 +6052,7 @@ class MainActivity : FragmentActivity() {
                     startActivity(intent)
                     return
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
         settingsPageState = "main"
@@ -5860,20 +6065,23 @@ class MainActivity : FragmentActivity() {
                 pi.send()
                 return
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         try {
             repository.launchApp(item.packageName)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
     override fun onDestroy() {
         super.onDestroy()
         mainHandler.removeCallbacksAndMessages(null)
-        try {
-            unregisterReceiver(systemReceiver)
-        } catch (_: Exception) {
+        if (receiversRegistered) {
+            try {
+                unregisterReceiver(systemReceiver)
+            } catch (_: Throwable) {
+            }
+            receiversRegistered = false
         }
     }
 }
@@ -6044,10 +6252,17 @@ Launcher minimalista y ligero para Android escrito en **Kotlin + Jetpack Compose
       content: categorizerKt,
     },
     {
+      path: `app/src/main/java/${pkgPath}/SendaApplication.kt`,
+      title: 'SendaApplication.kt',
+      language: 'kotlin',
+      description: 'Registro seguro de errores inesperados para recuperación automática sin cierres en bucle.',
+      content: applicationKt,
+    },
+    {
       path: `app/src/main/java/${pkgPath}/MainActivity.kt`,
       title: 'MainActivity.kt',
       language: 'kotlin',
-      description: 'Actividad HOME con carga de clima, lectura de notificaciones, permisos y dock intercambiable.',
+      description: 'Actividad HOME con carga de clima, lectura de notificaciones, permisos y recuperación de fallos.',
       content: mainActivityKt,
     },
     {

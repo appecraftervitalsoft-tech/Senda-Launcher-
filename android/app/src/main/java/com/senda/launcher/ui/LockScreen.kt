@@ -107,8 +107,8 @@ fun LockScreen(
         } else {
             FontFamily.SansSerif
         }
-        val timeText = timeFormat.format(now)
-        val dateText = dateFormat.format(now).replaceFirstChar { it.uppercase() }
+        val timeText = runCatching { timeFormat.format(now) }.getOrDefault("--:--")
+        val dateText = runCatching { dateFormat.format(now).replaceFirstChar { it.uppercase() } }.getOrDefault("")
         val tempValue = weather?.let {
             if (weatherFahrenheit) (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt() else it.tempCelsius
         }
@@ -314,7 +314,7 @@ fun LockScreen(
 
                         visibleList.forEach { notif ->
                             val timeLabel = remember(notif.postTime) {
-                                timeFormat.format(Date(notif.postTime))
+                                runCatching { timeFormat.format(Date(notif.postTime)) }.getOrDefault("")
                             }
                             Column(
                                 modifier = Modifier

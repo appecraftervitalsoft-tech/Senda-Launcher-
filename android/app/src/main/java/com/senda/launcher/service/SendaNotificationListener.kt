@@ -84,7 +84,7 @@ class SendaNotificationListener : NotificationListenerService() {
                 val appLabel = try {
                     val info = pm.getApplicationInfo(pkg, 0)
                     pm.getApplicationLabel(info).toString()
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     pkg.substringAfterLast('.')
                 }
 
