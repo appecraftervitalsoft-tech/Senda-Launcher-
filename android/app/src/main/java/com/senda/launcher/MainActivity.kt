@@ -387,6 +387,12 @@ class MainActivity : FragmentActivity() {
                         settingsPageState = page
                     },
                     onSwapDockSlot = { slotIndex -> settingsPageState = "swap:$slotIndex" },
+                    onReorderDock = { nextOrder ->
+                        val limit = if (settingsState.dockCount <= 0) 4 else settingsState.dockCount
+                        val next = settingsState.copy(dockPackages = nextOrder.take(limit))
+                        settingsState = next
+                        prefs.saveSettings(next)
+                    },
                     onWeatherClick = { openSelectedWeatherApp() },
                     onOpenNotification = { item -> openNotificationItem(item) },
                     onDismissNotification = { key -> NotificationStore.dismiss(key) },

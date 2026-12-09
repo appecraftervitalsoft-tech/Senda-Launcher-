@@ -82,7 +82,13 @@ data class WeatherInfo(
     val tempCelsius: Int,
     val condition: String,
     val city: String,
-    val updatedAtMillis: Long = System.currentTimeMillis()
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+    val feelsLikeCelsius: Int? = null,
+    val humidityPercent: Int? = null,
+    val windKmh: Int? = null,
+    val pressureHpa: Int? = null,
+    val tempMinCelsius: Int? = null,
+    val tempMaxCelsius: Int? = null
 )
 
 data class AppNotificationItem(

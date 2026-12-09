@@ -60,7 +60,10 @@ export function CategoryManagerView({
           app.matchReason.toLowerCase().includes(q)
         );
       })
-      .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+      .sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return a.name.localeCompare(b.name, 'es');
+      });
   }, [apps, selectedCategory, search]);
 
   const overrideCount = useMemo(

@@ -343,7 +343,13 @@ data class WeatherInfo(
     val tempCelsius: Int,
     val condition: String,
     val city: String,
-    val updatedAtMillis: Long = System.currentTimeMillis()
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+    val feelsLikeCelsius: Int? = null,
+    val humidityPercent: Int? = null,
+    val windKmh: Int? = null,
+    val pressureHpa: Int? = null,
+    val tempMinCelsius: Int? = null,
+    val tempMaxCelsius: Int? = null
 )
 
 data class AppNotificationItem(
@@ -820,17 +826,29 @@ class LauncherPrefs(context: Context) {
             tempCelsius = prefs.getInt("wx_temp", 20),
             condition = condition,
             city = city,
-            updatedAtMillis = ts
+            updatedAtMillis = ts,
+            feelsLikeCelsius = if (prefs.contains("wx_feels")) prefs.getInt("wx_feels", 20) else null,
+            humidityPercent = if (prefs.contains("wx_hum")) prefs.getInt("wx_hum", 50) else null,
+            windKmh = if (prefs.contains("wx_wind")) prefs.getInt("wx_wind", 0) else null,
+            pressureHpa = if (prefs.contains("wx_press")) prefs.getInt("wx_press", 1013) else null,
+            tempMinCelsius = if (prefs.contains("wx_min")) prefs.getInt("wx_min", 15) else null,
+            tempMaxCelsius = if (prefs.contains("wx_max")) prefs.getInt("wx_max", 25) else null
         )
     }
 
     fun saveCachedWeather(info: WeatherInfo) {
-        prefs.edit()
+        val editor = prefs.edit()
             .putInt("wx_temp", info.tempCelsius)
             .putString("wx_cond", info.condition)
             .putString("wx_city", info.city)
             .putLong("wx_ts", info.updatedAtMillis)
-            .apply()
+        if (info.feelsLikeCelsius != null) editor.putInt("wx_feels", info.feelsLikeCelsius) else editor.remove("wx_feels")
+        if (info.humidityPercent != null) editor.putInt("wx_hum", info.humidityPercent) else editor.remove("wx_hum")
+        if (info.windKmh != null) editor.putInt("wx_wind", info.windKmh) else editor.remove("wx_wind")
+        if (info.pressureHpa != null) editor.putInt("wx_press", info.pressureHpa) else editor.remove("wx_press")
+        if (info.tempMinCelsius != null) editor.putInt("wx_min", info.tempMinCelsius) else editor.remove("wx_min")
+        if (info.tempMaxCelsius != null) editor.putInt("wx_max", info.tempMaxCelsius) else editor.remove("wx_max")
+        editor.apply()
     }
 
     fun loadWebShortcuts(): List<SavedWebShortcut> {
@@ -930,19 +948,48 @@ class WeatherRepository(private val context: Context) {
             }
 
             val baseUrl =
-                "https://api.open-meteo.com/v1/forecast?latitude=\$lat&longitude=\$lon&current=temperature_2m,weather_code&timezone=auto"
+                "https://api.open-meteo.com/v1/forecast?latitude=\$lat&longitude=\$lon&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,surface_pressure&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto"
             val modelSuffix = source.apiModel?.let { "&models=\$it" } ?: ""
             val body = httpGet(baseUrl + modelSuffix) ?: httpGet(baseUrl) ?: return@withContext null
 
-            val current = JSONObject(body).getJSONObject("current")
+            val root = JSONObject(body)
+            val current = root.getJSONObject("current")
             val tempC = current.getDouble("temperature_2m").roundToInt()
             val code = current.getInt("weather_code")
+            val feelsLikeC = if (current.has("apparent_temperature") && !current.isNull("apparent_temperature")) {
+                current.getDouble("apparent_temperature").roundToInt()
+            } else null
+            val humidity = if (current.has("relative_humidity_2m") && !current.isNull("relative_humidity_2m")) {
+                current.getDouble("relative_humidity_2m").roundToInt()
+            } else null
+            val wind = if (current.has("wind_speed_10m") && !current.isNull("wind_speed_10m")) {
+                current.getDouble("wind_speed_10m").roundToInt()
+            } else null
+            val pressure = if (current.has("surface_pressure") && !current.isNull("surface_pressure")) {
+                current.getDouble("surface_pressure").roundToInt()
+            } else null
+
+            val daily = root.optJSONObject("daily")
+            val minArr = daily?.optJSONArray("temperature_2m_min")
+            val maxArr = daily?.optJSONArray("temperature_2m_max")
+            val tempMinC = if (minArr != null && minArr.length() > 0 && !minArr.isNull(0)) {
+                minArr.getDouble(0).roundToInt()
+            } else null
+            val tempMaxC = if (maxArr != null && maxArr.length() > 0 && !maxArr.isNull(0)) {
+                maxArr.getDouble(0).roundToInt()
+            } else null
 
             WeatherInfo(
                 tempCelsius = tempC,
                 condition = mapWmoCodeEs(code),
                 city = resolvedCity,
-                updatedAtMillis = System.currentTimeMillis()
+                updatedAtMillis = System.currentTimeMillis(),
+                feelsLikeCelsius = feelsLikeC,
+                humidityPercent = humidity,
+                windKmh = wind,
+                pressureHpa = pressure,
+                tempMinCelsius = tempMinC,
+                tempMaxCelsius = tempMaxC
             )
         } catch (_: Exception) {
             null
@@ -1371,10 +1418,14 @@ fun SettingsScreen(
 
         HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
 
+        val orderedApps = remember(apps, pinnedPackages) {
+            apps.sortedByDescending { pinnedPackages.contains(it.packageName) || it.isPinned }
+        }
+
         if (swapSlotIndex != null) {
             val currentPkg = dockApps.getOrNull(swapSlotIndex)?.packageName
             LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(apps, key = { "swap_\${it.packageName}" }) { app ->
+                items(orderedApps, key = { "swap_\${it.packageName}" }) { app ->
                     val isCurrent = app.packageName == currentPkg
                     Row(
                         modifier = Modifier
@@ -1402,7 +1453,7 @@ fun SettingsScreen(
             }
         } else if (page == "weather_app") {
             LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(apps, key = { "wx_\${it.packageName}" }) { app ->
+                items(orderedApps, key = { "wx_\${it.packageName}" }) { app ->
                     val isSelected = app.packageName == settings.weatherAppPackage
                     Row(
                         modifier = Modifier
@@ -1433,7 +1484,7 @@ fun SettingsScreen(
             }
         } else if (page == "pinned") {
             LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(apps, key = { it.packageName }) { app ->
+                items(orderedApps, key = { it.packageName }) { app ->
                     val isPinned = pinnedPackages.contains(app.packageName)
                     Row(
                         modifier = Modifier
@@ -1459,7 +1510,7 @@ fun SettingsScreen(
             }
         } else if (page == "dock") {
             LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(apps, key = { it.packageName }) { app ->
+                items(orderedApps, key = { it.packageName }) { app ->
                     val inDock = settings.dockPackages.contains(app.packageName)
                     Row(
                         modifier = Modifier
@@ -2051,6 +2102,7 @@ private fun SettingsActionRow(
 
   const screenKt = `package ${pkgId}.ui
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -2062,7 +2114,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -2081,14 +2133,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -2097,6 +2156,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import ${pkgId}.model.AppCategory
 import ${pkgId}.model.AppNotificationItem
 import ${pkgId}.model.IconStyleMode
@@ -2127,6 +2187,7 @@ fun LauncherScreen(
     onDrawerOpenChange: (Boolean) -> Unit,
     onOpenSettings: (String) -> Unit,
     onSwapDockSlot: (Int) -> Unit,
+    onReorderDock: (List<String>) -> Unit,
     onWeatherClick: () -> Unit,
     onOpenNotification: (AppNotificationItem) -> Unit,
     onDismissNotification: (String) -> Unit,
@@ -2182,13 +2243,16 @@ fun LauncherScreen(
     }
 
     val visibleApps = remember(apps, query) {
-        apps.filter { !it.isHidden && (query.isBlank() || it.label.contains(query, ignoreCase = true)) }
+        apps
+            .filter { !it.isHidden && (query.isBlank() || it.label.contains(query, ignoreCase = true)) }
+            .sortedWith(compareByDescending<InstalledApp> { it.isPinned }.thenBy { it.label.lowercase() })
     }
 
     val pinnedApps = remember(apps) { apps.filter { !it.isHidden && it.isPinned } }
     val groupedByCategory = remember(visibleApps) {
         visibleApps.groupBy { it.category }.toSortedMap(compareBy { it.ordinal })
     }
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     val timeFormat = remember { SimpleDateFormat("${config.clock24h ? 'HH:mm' : 'hh:mm a'}", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("EEEE, d MMMM", Locale("es")) }
@@ -2263,6 +2327,244 @@ fun LauncherScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(bgColor)) {
+        val dateLabel = dateFormat.format(now).replaceFirstChar { it.uppercase() }
+        val tempValue = weather?.let {
+            if (settings.weatherFahrenheit) {
+                (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt()
+            } else {
+                it.tempCelsius
+            }
+        }
+        val feelsLikeValue = weather?.feelsLikeCelsius?.let {
+            if (settings.weatherFahrenheit) (it * 9.0 / 5.0 + 32.0).roundToInt() else it
+        }
+        val minValue = weather?.tempMinCelsius?.let {
+            if (settings.weatherFahrenheit) (it * 9.0 / 5.0 + 32.0).roundToInt() else it
+        }
+        val maxValue = weather?.tempMaxCelsius?.let {
+            if (settings.weatherFahrenheit) (it * 9.0 / 5.0 + 32.0).roundToInt() else it
+        }
+        val tempUnit = if (settings.weatherFahrenheit) "°F" else "°C"
+
+        if (isLandscape && !isDrawerOpen) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
+                    .padding(horizontal = 32.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "ESTACIÓN RELOJ & CLIMA",
+                        color = mutedColor,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.2.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = fontFamily
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .background(surfaceColor, RoundedCornerShape(10.dp))
+                                .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                .clickable { onDrawerOpenChange(true) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "Apps",
+                                color = fgColor,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = fontFamily
+                            )
+                        }
+                        if (settings.lockScreenEnabled) {
+                            Box(
+                                modifier = Modifier
+                                    .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onLockNow)
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Text(text = "Bloquear", color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .background(surfaceColor, RoundedCornerShape(10.dp))
+                                .border(1.dp, mutedColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                .clickable { onOpenSettings("main") }
+                                .padding(8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            SettingsGearIcon(tint = fgColor, size = 18.dp)
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(32.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = timeFormat.format(now),
+                            color = fgColor,
+                            fontSize = 86.sp,
+                            lineHeight = 90.sp,
+                            fontFamily = fontFamily,
+                            fontWeight = FontWeight.Light,
+                            letterSpacing = (-2.5).sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = dateLabel,
+                            color = mutedColor,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = fontFamily,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                        if (settings.focusMode) {
+                            Text(
+                                text = "Modo enfoque activo",
+                                color = mutedColor.copy(alpha = 0.8f),
+                                fontSize = 12.sp,
+                                fontFamily = fontFamily,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .fillMaxHeight(0.68f)
+                            .background(mutedColor.copy(alpha = 0.2f))
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClick = onWeatherClick),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            WeatherStatusIcon(
+                                condition = weather?.condition ?: "",
+                                tint = fgColor.copy(alpha = 0.92f),
+                                size = 68.dp
+                            )
+                            Column {
+                                Text(
+                                    text = if (tempValue != null) "\$tempValue\$tempUnit" else "--°",
+                                    color = fgColor,
+                                    fontSize = 46.sp,
+                                    lineHeight = 48.sp,
+                                    fontFamily = fontFamily,
+                                    fontWeight = FontWeight.Light,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = weather?.condition ?: "Toca para configurar clima",
+                                    color = fgColor.copy(alpha = 0.9f),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = fontFamily,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                                if (weather != null && weather.city.isNotBlank()) {
+                                    Text(
+                                        text = weather.city,
+                                        color = mutedColor,
+                                        fontSize = 13.sp,
+                                        fontFamily = fontFamily,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 14.dp),
+                            color = mutedColor.copy(alpha = 0.18f)
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(20.dp)
+                        ) {
+                            WeatherMetricCell(
+                                label = "Sensación",
+                                value = if (feelsLikeValue != null) "\$feelsLikeValue°" else "—",
+                                fgColor = fgColor,
+                                mutedColor = mutedColor,
+                                fontFamily = fontFamily,
+                                modifier = Modifier.weight(1f)
+                            )
+                            WeatherMetricCell(
+                                label = "Humedad",
+                                value = weather?.humidityPercent?.let { "\$it%" } ?: "—",
+                                fgColor = fgColor,
+                                mutedColor = mutedColor,
+                                fontFamily = fontFamily,
+                                modifier = Modifier.weight(1f)
+                            )
+                            WeatherMetricCell(
+                                label = "Viento",
+                                value = weather?.windKmh?.let { "\$it km/h" } ?: "—",
+                                fgColor = fgColor,
+                                mutedColor = mutedColor,
+                                fontFamily = fontFamily,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (minValue != null && maxValue != null || weather?.pressureHpa != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(20.dp)
+                            ) {
+                                if (minValue != null && maxValue != null) {
+                                    WeatherMetricCell(
+                                        label = "Mín / Máx",
+                                        value = "\$minValue° / \$maxValue°",
+                                        fgColor = fgColor,
+                                        mutedColor = mutedColor,
+                                        fontFamily = fontFamily,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (weather?.pressureHpa != null) {
+                                    WeatherMetricCell(
+                                        label = "Presión",
+                                        value = "\${weather.pressureHpa} hPa",
+                                        fgColor = fgColor,
+                                        mutedColor = mutedColor,
+                                        fontFamily = fontFamily,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -2295,71 +2597,16 @@ fun LauncherScreen(
                     )
                 }
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    val dateLabel = dateFormat.format(now).replaceFirstChar { it.uppercase() }
-                    val tempValue = weather?.let {
-                        if (settings.weatherFahrenheit) {
-                            (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt()
-                        } else {
-                            it.tempCelsius
-                        }
-                    }
-                    val tempUnit = if (settings.weatherFahrenheit) "°F" else "°C"
-
-                    if (settings.showWeather && settings.weatherBesideClock) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = timeFormat.format(now),
-                                color = fgColor,
-                                fontSize = clockSp.sp,
-                                lineHeight = (clockSp + 4).sp,
-                                fontFamily = fontFamily,
-                                fontWeight = FontWeight.Light,
-                                letterSpacing = (-1).sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .clickable(onClick = onWeatherClick),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                WeatherStatusIcon(
-                                    condition = weather?.condition ?: "",
-                                    tint = fgColor.copy(alpha = 0.88f),
-                                    size = 36.dp
-                                )
-                                Column {
-                                    Text(
-                                        text = if (tempValue != null) "\$tempValue\$tempUnit" else "Clima",
-                                        color = fgColor,
-                                        fontSize = 20.sp,
-                                        lineHeight = 22.sp,
-                                        fontFamily = fontFamily,
-                                        fontWeight = FontWeight.Light,
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = weather?.condition ?: "Toca para ver",
-                                        color = mutedColor,
-                                        fontSize = 11.sp,
-                                        fontFamily = fontFamily,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
+            if (settings.showWeather && settings.weatherBesideClock) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
                             text = if (weather != null && weather.city.isNotBlank()) {
                                 "\$dateLabel · \${weather.city}"
@@ -2371,9 +2618,91 @@ fun LauncherScreen(
                             fontFamily = fontFamily,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 4.dp)
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
-                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (settings.lockScreenEnabled) {
+                                Box(
+                                    modifier = Modifier
+                                        .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                        .clickable(onClick = onLockNow)
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(text = "Bloquear", color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .background(surfaceColor, RoundedCornerShape(10.dp))
+                                    .border(1.dp, mutedColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                    .clickable { onOpenSettings("main") }
+                                    .padding(8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                SettingsGearIcon(tint = fgColor, size = 18.dp)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val effectiveHomeSp = if (clockSp > 62) 62 else clockSp
+                        Text(
+                            text = timeFormat.format(now),
+                            color = fgColor,
+                            fontSize = effectiveHomeSp.sp,
+                            lineHeight = (effectiveHomeSp + 4).sp,
+                            fontFamily = fontFamily,
+                            fontWeight = FontWeight.Light,
+                            letterSpacing = (-1.5).sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Row(
+                            modifier = Modifier
+                                .clickable(onClick = onWeatherClick)
+                                .padding(start = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            WeatherStatusIcon(
+                                condition = weather?.condition ?: "",
+                                tint = fgColor.copy(alpha = 0.9f),
+                                size = 40.dp
+                            )
+                            Column(horizontalAlignment = Alignment.Start) {
+                                Text(
+                                    text = if (tempValue != null) "\$tempValue\$tempUnit" else "Clima",
+                                    color = fgColor,
+                                    fontSize = 22.sp,
+                                    lineHeight = 24.sp,
+                                    fontFamily = fontFamily,
+                                    fontWeight = FontWeight.Light,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                Text(
+                                    text = weather?.condition ?: "Toca para ver",
+                                    color = mutedColor,
+                                    fontSize = 12.sp,
+                                    fontFamily = fontFamily,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
                             text = timeFormat.format(now),
                             color = fgColor,
@@ -2419,31 +2748,31 @@ fun LauncherScreen(
                             }
                         }
                     }
-                }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (settings.lockScreenEnabled) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (settings.lockScreenEnabled) {
+                            Box(
+                                modifier = Modifier
+                                    .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onLockNow)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(text = "Bloquear", color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
+                            }
+                        }
                         Box(
                             modifier = Modifier
-                                .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-                                .clickable(onClick = onLockNow)
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .background(surfaceColor, RoundedCornerShape(10.dp))
+                                .border(1.dp, mutedColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                .clickable { onOpenSettings("main") }
+                                .padding(8.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(text = "Bloquear", color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
+                            SettingsGearIcon(
+                                tint = fgColor,
+                                size = 18.dp
+                            )
                         }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .background(surfaceColor, RoundedCornerShape(10.dp))
-                            .border(1.dp, mutedColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
-                            .clickable { onOpenSettings("main") }
-                            .padding(8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        SettingsGearIcon(
-                            tint = fgColor,
-                            size = 18.dp
-                        )
                     }
                 }
             }
@@ -2766,20 +3095,99 @@ fun LauncherScreen(
                 } else {
                     IconStyleMode.ADAPTADO
                 }
+                val visibleDock = dockApps.take(settings.dockCount)
+                val latestDock by rememberUpdatedState(visibleDock)
+                val haptics = LocalHapticFeedback.current
+                var dockRowWidthPx by remember { mutableFloatStateOf(0f) }
+                var draggingSlotIndex by remember { mutableIntStateOf(-1) }
+                var dragOffsetX by remember { mutableFloatStateOf(0f) }
+                var didSwapDuringDrag by remember { mutableStateOf(false) }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
+                        .onSizeChanged { dockRowWidthPx = it.width.toFloat() }
+                        .pointerInput(latestDock.size) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { startOffset ->
+                                    val count = latestDock.size
+                                    if (count > 0 && dockRowWidthPx > 0f) {
+                                        val slotW = dockRowWidthPx / count
+                                        val idx = (startOffset.x / slotW).toInt().coerceIn(0, count - 1)
+                                        draggingSlotIndex = idx
+                                        dragOffsetX = 0f
+                                        didSwapDuringDrag = false
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                },
+                                onDragEnd = {
+                                    if (draggingSlotIndex >= 0 && !didSwapDuringDrag) {
+                                        onSwapDockSlot(draggingSlotIndex)
+                                    }
+                                    draggingSlotIndex = -1
+                                    dragOffsetX = 0f
+                                    didSwapDuringDrag = false
+                                },
+                                onDragCancel = {
+                                    draggingSlotIndex = -1
+                                    dragOffsetX = 0f
+                                    didSwapDuringDrag = false
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val count = latestDock.size
+                                    if (draggingSlotIndex in 0 until count && dockRowWidthPx > 0f) {
+                                        val slotW = dockRowWidthPx / count
+                                        dragOffsetX += dragAmount.x
+                                        if (dragOffsetX > slotW * 0.48f && draggingSlotIndex < count - 1) {
+                                            val next = latestDock.map { it.packageName }.toMutableList()
+                                            val tmp = next[draggingSlotIndex]
+                                            next[draggingSlotIndex] = next[draggingSlotIndex + 1]
+                                            next[draggingSlotIndex + 1] = tmp
+                                            onReorderDock(next)
+                                            draggingSlotIndex += 1
+                                            dragOffsetX -= slotW
+                                            didSwapDuringDrag = true
+                                        } else if (dragOffsetX < -slotW * 0.48f && draggingSlotIndex > 0) {
+                                            val next = latestDock.map { it.packageName }.toMutableList()
+                                            val tmp = next[draggingSlotIndex]
+                                            next[draggingSlotIndex] = next[draggingSlotIndex - 1]
+                                            next[draggingSlotIndex - 1] = tmp
+                                            onReorderDock(next)
+                                            draggingSlotIndex -= 1
+                                            dragOffsetX += slotW
+                                            didSwapDuringDrag = true
+                                        }
+                                        val maxLeft = -draggingSlotIndex * slotW
+                                        val maxRight = (count - 1 - draggingSlotIndex) * slotW
+                                        dragOffsetX = dragOffsetX.coerceIn(maxLeft, maxRight)
+                                    }
+                                }
+                            )
+                        },
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    dockApps.take(settings.dockCount).forEachIndexed { slotIndex, app ->
+                    visibleDock.forEachIndexed { slotIndex, app ->
+                        val isDragging = draggingSlotIndex == slotIndex
                         Box(
                             modifier = Modifier
+                                .weight(1f)
+                                .zIndex(if (isDragging) 10f else 0f)
+                                .graphicsLayer {
+                                    if (isDragging) {
+                                        translationX = dragOffsetX
+                                        scaleX = 1.15f
+                                        scaleY = 1.15f
+                                    }
+                                }
                                 .clip(RoundedCornerShape(12.dp))
-                                .combinedClickable(
-                                    onClick = { onLaunchApp(app.packageName) },
-                                    onLongClick = { onSwapDockSlot(slotIndex) }
-                                )
+                                .clickable {
+                                    if (draggingSlotIndex == -1) {
+                                        onLaunchApp(app.packageName)
+                                    }
+                                }
                                 .padding(horizontal = 6.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -2797,6 +3205,7 @@ fun LauncherScreen(
                     }
                 }
             }
+        }
         }
 
         AnimatedVisibility(
@@ -3078,6 +3487,35 @@ private fun SettingsGearIcon(
 }
 
 @Composable
+private fun WeatherMetricCell(
+    label: String,
+    value: String,
+    fgColor: Color,
+    mutedColor: Color,
+    fontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            color = mutedColor,
+            fontSize = 11.sp,
+            fontFamily = fontFamily,
+            maxLines = 1
+        )
+        Text(
+            text = value,
+            color = fgColor,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = fontFamily,
+            maxLines = 1,
+            modifier = Modifier.padding(top = 2.dp)
+        )
+    }
+}
+
+@Composable
 fun WeatherStatusIcon(
     condition: String,
     tint: Color,
@@ -3087,85 +3525,100 @@ fun WeatherStatusIcon(
     Canvas(modifier = Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        val stroke = (w * 0.11f).coerceAtLeast(1.8f)
+        val stroke = (w * 0.068f).coerceIn(1.8f, 5.5f)
+        val strokeStyle = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
-        fun drawCloud(topY: Float, scale: Float = 1f) {
-            val cw = w * scale
-            val ch = h * scale
-            val left = (w - cw) / 2f
-            drawCircle(
-                color = tint,
-                radius = cw * 0.22f,
-                center = Offset(left + cw * 0.48f, topY + ch * 0.34f),
-                style = Stroke(width = stroke)
-            )
-            drawCircle(
-                color = tint,
-                radius = cw * 0.16f,
-                center = Offset(left + cw * 0.28f, topY + ch * 0.44f),
-                style = Stroke(width = stroke)
-            )
-            drawLine(
-                color = tint,
-                start = Offset(left + cw * 0.22f, topY + ch * 0.58f),
-                end = Offset(left + cw * 0.78f, topY + ch * 0.58f),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round
-            )
+        fun drawCleanCloud(offsetX: Float = 0f, offsetY: Float = 0f, scale: Float = 1f) {
+            val sx = w * scale
+            val sy = h * scale
+            fun px(x: Float) = offsetX + sx * x
+            fun py(y: Float) = offsetY + sy * y
+
+            val cloudPath = Path().apply {
+                moveTo(px(0.27f), py(0.74f))
+                lineTo(px(0.75f), py(0.74f))
+                cubicTo(px(0.87f), py(0.74f), px(0.91f), py(0.62f), px(0.86f), py(0.53f))
+                cubicTo(px(0.82f), py(0.45f), px(0.73f), py(0.43f), px(0.67f), py(0.45f))
+                cubicTo(px(0.65f), py(0.28f), px(0.50f), py(0.21f), px(0.37f), py(0.28f))
+                cubicTo(px(0.29f), py(0.32f), px(0.26f), py(0.40f), px(0.26f), py(0.47f))
+                cubicTo(px(0.16f), py(0.48f), px(0.12f), py(0.58f), px(0.15f), py(0.67f))
+                cubicTo(px(0.17f), py(0.72f), px(0.22f), py(0.74f), px(0.27f), py(0.74f))
+                close()
+            }
+            drawPath(path = cloudPath, color = tint, style = strokeStyle)
         }
 
         when {
             c.contains("tormenta") -> {
-                drawCloud(topY = 0f, scale = 0.9f)
-                drawLine(tint, Offset(w * 0.52f, h * 0.56f), Offset(w * 0.40f, h * 0.78f), stroke, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.40f, h * 0.78f), Offset(w * 0.58f, h * 0.78f), stroke, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.58f, h * 0.78f), Offset(w * 0.46f, h * 0.96f), stroke, StrokeCap.Round)
+                drawCleanCloud(offsetX = w * 0.04f, offsetY = -h * 0.06f, scale = 0.88f)
+                val bolt = Path().apply {
+                    moveTo(w * 0.52f, h * 0.58f)
+                    lineTo(w * 0.40f, h * 0.76f)
+                    lineTo(w * 0.56f, h * 0.76f)
+                    lineTo(w * 0.44f, h * 0.94f)
+                }
+                drawPath(path = bolt, color = tint, style = strokeStyle)
             }
             c.contains("lluvia") || c.contains("llovizna") -> {
-                drawCloud(topY = 0f, scale = 0.9f)
-                drawLine(tint, Offset(w * 0.34f, h * 0.68f), Offset(w * 0.28f, h * 0.9f), stroke, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.52f, h * 0.68f), Offset(w * 0.46f, h * 0.9f), stroke, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.70f, h * 0.68f), Offset(w * 0.64f, h * 0.9f), stroke, StrokeCap.Round)
+                drawCleanCloud(offsetX = w * 0.04f, offsetY = -h * 0.08f, scale = 0.88f)
+                drawLine(tint, Offset(w * 0.34f, h * 0.68f), Offset(w * 0.28f, h * 0.88f), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.52f, h * 0.68f), Offset(w * 0.46f, h * 0.88f), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.70f, h * 0.68f), Offset(w * 0.64f, h * 0.88f), stroke, StrokeCap.Round)
             }
             c.contains("nieve") -> {
                 val cx = w / 2f
                 val cy = h / 2f
-                val r = w * 0.36f
+                val r = w * 0.34f
                 drawLine(tint, Offset(cx - r, cy), Offset(cx + r, cy), stroke, StrokeCap.Round)
                 drawLine(tint, Offset(cx, cy - r), Offset(cx, cy + r), stroke, StrokeCap.Round)
                 drawLine(tint, Offset(cx - r * 0.7f, cy - r * 0.7f), Offset(cx + r * 0.7f, cy + r * 0.7f), stroke, StrokeCap.Round)
                 drawLine(tint, Offset(cx - r * 0.7f, cy + r * 0.7f), Offset(cx + r * 0.7f, cy - r * 0.7f), stroke, StrokeCap.Round)
             }
             c.contains("niebla") -> {
-                drawLine(tint, Offset(w * 0.14f, h * 0.30f), Offset(w * 0.86f, h * 0.30f), stroke, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.22f, h * 0.52f), Offset(w * 0.78f, h * 0.52f), stroke, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.14f, h * 0.74f), Offset(w * 0.86f, h * 0.74f), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.16f, h * 0.32f), Offset(w * 0.84f, h * 0.32f), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.24f, h * 0.52f), Offset(w * 0.76f, h * 0.52f), stroke, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.16f, h * 0.72f), Offset(w * 0.84f, h * 0.72f), stroke, StrokeCap.Round)
             }
             c.contains("algo nublado") || c.contains("parcial") -> {
+                val sunCx = w * 0.69f
+                val sunCy = h * 0.30f
+                val sunR = w * 0.14f
                 drawCircle(
                     color = tint,
-                    radius = w * 0.18f,
-                    center = Offset(w * 0.68f, h * 0.30f),
-                    style = Stroke(width = stroke)
+                    radius = sunR,
+                    center = Offset(sunCx, sunCy),
+                    style = strokeStyle
                 )
-                drawCloud(topY = h * 0.14f, scale = 0.88f)
+                for (deg in listOf(-90.0, -45.0, 0.0, 45.0, 225.0)) {
+                    val rad = Math.toRadians(deg)
+                    val r1 = w * 0.21f
+                    val r2 = w * 0.27f
+                    drawLine(
+                        color = tint,
+                        start = Offset(sunCx + (r1 * cos(rad)).toFloat(), sunCy + (r1 * sin(rad)).toFloat()),
+                        end = Offset(sunCx + (r2 * cos(rad)).toFloat(), sunCy + (r2 * sin(rad)).toFloat()),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round
+                    )
+                }
+                drawCleanCloud(offsetX = w * 0.02f, offsetY = h * 0.16f, scale = 0.84f)
             }
             c.contains("nublado") -> {
-                drawCloud(topY = h * 0.12f, scale = 1f)
+                drawCleanCloud(offsetX = w * 0.02f, offsetY = h * 0.05f, scale = 0.96f)
             }
             else -> {
                 val cx = w / 2f
                 val cy = h / 2f
                 drawCircle(
                     color = tint,
-                    radius = w * 0.22f,
+                    radius = w * 0.20f,
                     center = Offset(cx, cy),
-                    style = Stroke(width = stroke)
+                    style = strokeStyle
                 )
                 for (i in 0 until 8) {
                     val angle = Math.toRadians((i * 45).toDouble())
-                    val r1 = w * 0.33f
-                    val r2 = w * 0.44f
+                    val r1 = w * 0.30f
+                    val r2 = w * 0.41f
                     drawLine(
                         color = tint,
                         start = Offset(cx + (r1 * cos(angle)).toFloat(), cy + (r1 * sin(angle)).toFloat()),
@@ -3296,6 +3749,7 @@ fun LauncherAppIcon(
 
   const lockScreenKt = `package ${pkgId}.ui
 
+import android.content.res.Configuration
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -3321,6 +3775,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -3382,6 +3837,7 @@ fun LockScreen(
         if (weatherFahrenheit) (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt() else it.tempCelsius
     }
     val tempUnit = if (weatherFahrenheit) "°F" else "°C"
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     Box(
         modifier = Modifier
@@ -3404,20 +3860,17 @@ fun LockScreen(
                 )
             }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .systemBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = if (isCompact) Alignment.Start else Alignment.CenterHorizontally
-        ) {
+        val clockHeaderBlock: @Composable (Modifier) -> Unit = { headerModifier ->
             Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                modifier = headerModifier,
                 horizontalAlignment = if (isCompact) Alignment.Start else Alignment.CenterHorizontally
             ) {
                 if (isIphone) {
-                    val baseIphoneSp = clockScale.iphoneLockSp
+                    val baseIphoneSp = if (isLandscape) {
+                        clockScale.iphoneLockSp.coerceAtMost(84)
+                    } else {
+                        clockScale.iphoneLockSp
+                    }
                     val effectiveIphoneSp = if (timeText.length > 5) {
                         (baseIphoneSp * 0.68f).roundToInt()
                     } else {
@@ -3469,7 +3922,13 @@ fun LockScreen(
                         softWrap = false
                     )
                 } else {
-                    val standardSp = if (isCompact) (clockScale.lockSp - 12).coerceAtLeast(30) else clockScale.lockSp
+                    val standardSp = if (isCompact) {
+                        (clockScale.lockSp - 12).coerceAtLeast(30)
+                    } else if (isLandscape) {
+                        clockScale.lockSp.coerceAtMost(72)
+                    } else {
+                        clockScale.lockSp
+                    }
                     Text(
                         text = timeText,
                         color = fgColor,
@@ -3524,14 +3983,13 @@ fun LockScreen(
                     : ''
                 }
             }
+        }
 
+        val notificationsBlock: @Composable (Modifier) -> Unit = { notifModifier ->
             ${
               config.lockShowNotifications
                 ? `Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(vertical = 16.dp),
+                modifier = notifModifier,
                 contentAlignment = Alignment.Center
             ) {
                 if (!notificationPermissionGranted) {
@@ -3711,9 +4169,11 @@ fun LockScreen(
                     }
                 }
             }`
-                : `Spacer(modifier = Modifier.weight(1f))`
+                : 'Spacer(modifier = notifModifier)'
             }
+        }
 
+        val unlockFooterBlock: @Composable () -> Unit = {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -3780,6 +4240,39 @@ fun LockScreen(
                         : 'Spacer(modifier = Modifier.width(64.dp))'
                     }
                 }
+            }
+        }
+
+        if (isLandscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
+                    .padding(horizontal = 28.dp, vertical = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                clockHeaderBlock(Modifier.weight(0.45f))
+                Column(
+                    modifier = Modifier.weight(0.55f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    notificationsBlock(Modifier.weight(1f).fillMaxWidth().padding(bottom = 8.dp))
+                    unlockFooterBlock()
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = if (isCompact) Alignment.Start else Alignment.CenterHorizontally
+            ) {
+                clockHeaderBlock(Modifier.fillMaxWidth().padding(top = 12.dp))
+                notificationsBlock(Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp))
+                unlockFooterBlock()
             }
         }
 
@@ -4221,6 +4714,12 @@ class MainActivity : FragmentActivity() {
                         settingsPageState = page
                     },
                     onSwapDockSlot = { slotIndex -> settingsPageState = "swap:\$slotIndex" },
+                    onReorderDock = { nextOrder ->
+                        val limit = if (settingsState.dockCount <= 0) 4 else settingsState.dockCount
+                        val next = settingsState.copy(dockPackages = nextOrder.take(limit))
+                        settingsState = next
+                        prefs.saveSettings(next)
+                    },
                     onWeatherClick = { openSelectedWeatherApp() },
                     onOpenNotification = { item -> openNotificationItem(item) },
                     onDismissNotification = { key -> NotificationStore.dismiss(key) },

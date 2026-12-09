@@ -39,19 +39,48 @@ class WeatherRepository(private val context: Context) {
             }
 
             val baseUrl =
-                "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code&timezone=auto"
+                "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,surface_pressure&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto"
             val modelSuffix = source.apiModel?.let { "&models=$it" } ?: ""
             val body = httpGet(baseUrl + modelSuffix) ?: httpGet(baseUrl) ?: return@withContext null
 
-            val current = JSONObject(body).getJSONObject("current")
+            val root = JSONObject(body)
+            val current = root.getJSONObject("current")
             val tempC = current.getDouble("temperature_2m").roundToInt()
             val code = current.getInt("weather_code")
+            val feelsLikeC = if (current.has("apparent_temperature") && !current.isNull("apparent_temperature")) {
+                current.getDouble("apparent_temperature").roundToInt()
+            } else null
+            val humidity = if (current.has("relative_humidity_2m") && !current.isNull("relative_humidity_2m")) {
+                current.getDouble("relative_humidity_2m").roundToInt()
+            } else null
+            val wind = if (current.has("wind_speed_10m") && !current.isNull("wind_speed_10m")) {
+                current.getDouble("wind_speed_10m").roundToInt()
+            } else null
+            val pressure = if (current.has("surface_pressure") && !current.isNull("surface_pressure")) {
+                current.getDouble("surface_pressure").roundToInt()
+            } else null
+
+            val daily = root.optJSONObject("daily")
+            val minArr = daily?.optJSONArray("temperature_2m_min")
+            val maxArr = daily?.optJSONArray("temperature_2m_max")
+            val tempMinC = if (minArr != null && minArr.length() > 0 && !minArr.isNull(0)) {
+                minArr.getDouble(0).roundToInt()
+            } else null
+            val tempMaxC = if (maxArr != null && maxArr.length() > 0 && !maxArr.isNull(0)) {
+                maxArr.getDouble(0).roundToInt()
+            } else null
 
             WeatherInfo(
                 tempCelsius = tempC,
                 condition = mapWmoCodeEs(code),
                 city = resolvedCity,
-                updatedAtMillis = System.currentTimeMillis()
+                updatedAtMillis = System.currentTimeMillis(),
+                feelsLikeCelsius = feelsLikeC,
+                humidityPercent = humidity,
+                windKmh = wind,
+                pressureHpa = pressure,
+                tempMinCelsius = tempMinC,
+                tempMaxCelsius = tempMaxC
             )
         } catch (_: Exception) {
             null

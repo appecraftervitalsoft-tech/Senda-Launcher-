@@ -111,10 +111,14 @@ fun SettingsScreen(
 
         HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
 
+        val orderedApps = remember(apps, pinnedPackages) {
+            apps.sortedByDescending { pinnedPackages.contains(it.packageName) || it.isPinned }
+        }
+
         if (swapSlotIndex != null) {
             val currentPkg = dockApps.getOrNull(swapSlotIndex)?.packageName
             LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(apps, key = { "swap_${it.packageName}" }) { app ->
+                items(orderedApps, key = { "swap_${it.packageName}" }) { app ->
                     val isCurrent = app.packageName == currentPkg
                     Row(
                         modifier = Modifier
@@ -142,7 +146,7 @@ fun SettingsScreen(
             }
         } else if (page == "weather_app") {
             LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(apps, key = { "wx_${it.packageName}" }) { app ->
+                items(orderedApps, key = { "wx_${it.packageName}" }) { app ->
                     val isSelected = app.packageName == settings.weatherAppPackage
                     Row(
                         modifier = Modifier
@@ -173,7 +177,7 @@ fun SettingsScreen(
             }
         } else if (page == "pinned") {
             LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(apps, key = { it.packageName }) { app ->
+                items(orderedApps, key = { it.packageName }) { app ->
                     val isPinned = pinnedPackages.contains(app.packageName)
                     Row(
                         modifier = Modifier
@@ -199,7 +203,7 @@ fun SettingsScreen(
             }
         } else if (page == "dock") {
             LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(apps, key = { it.packageName }) { app ->
+                items(orderedApps, key = { it.packageName }) { app ->
                     val inDock = settings.dockPackages.contains(app.packageName)
                     Row(
                         modifier = Modifier

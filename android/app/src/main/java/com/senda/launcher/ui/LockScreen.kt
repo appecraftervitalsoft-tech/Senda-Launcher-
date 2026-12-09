@@ -1,5 +1,6 @@
 package com.senda.launcher.ui
 
+import android.content.res.Configuration
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -111,21 +113,19 @@ fun LockScreen(
             if (weatherFahrenheit) (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt() else it.tempCelsius
         }
         val tempUnit = if (weatherFahrenheit) "°F" else "°C"
+        val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .systemBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = if (isCompact) Alignment.Start else Alignment.CenterHorizontally
-        ) {
+        val clockHeaderBlock: @Composable (Modifier) -> Unit = { headerModifier ->
             Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                modifier = headerModifier,
                 horizontalAlignment = if (isCompact) Alignment.Start else Alignment.CenterHorizontally
             ) {
                 if (isIphone) {
-                    val baseIphoneSp = clockScale.iphoneLockSp
+                    val baseIphoneSp = if (isLandscape) {
+                        clockScale.iphoneLockSp.coerceAtMost(84)
+                    } else {
+                        clockScale.iphoneLockSp
+                    }
                     val effectiveIphoneSp = if (timeText.length > 5) {
                         (baseIphoneSp * 0.68f).roundToInt()
                     } else {
@@ -153,7 +153,7 @@ fun LockScreen(
                             WeatherStatusIcon(
                                 condition = weather.condition,
                                 tint = fgColor.copy(alpha = 0.82f),
-                                size = 15.dp
+                                size = 16.dp
                             )
                             Text(
                                 text = "$tempValue°",
@@ -177,7 +177,13 @@ fun LockScreen(
                         softWrap = false
                     )
                 } else {
-                    val standardSp = if (isCompact) (clockScale.lockSp - 12).coerceAtLeast(30) else clockScale.lockSp
+                    val standardSp = if (isCompact) {
+                        (clockScale.lockSp - 12).coerceAtLeast(30)
+                    } else if (isLandscape) {
+                        clockScale.lockSp.coerceAtMost(72)
+                    } else {
+                        clockScale.lockSp
+                    }
                     Text(
                         text = timeText,
                         color = fgColor,
@@ -228,12 +234,11 @@ fun LockScreen(
                     textAlign = if (isCompact) TextAlign.Start else TextAlign.Center
                 )
             }
+        }
 
+        val notificationsBlock: @Composable (Modifier) -> Unit = { notifModifier ->
             Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(vertical = 16.dp),
+                modifier = notifModifier,
                 contentAlignment = Alignment.Center
             ) {
                 if (!notificationPermissionGranted) {
@@ -413,7 +418,9 @@ fun LockScreen(
                     }
                 }
             }
+        }
 
+        val unlockFooterBlock: @Composable () -> Unit = {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -472,6 +479,39 @@ fun LockScreen(
                         modifier = Modifier.clickable(onClick = onQuickCamera).padding(12.dp)
                     )
                 }
+            }
+        }
+
+        if (isLandscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
+                    .padding(horizontal = 28.dp, vertical = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                clockHeaderBlock(Modifier.weight(0.45f))
+                Column(
+                    modifier = Modifier.weight(0.55f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    notificationsBlock(Modifier.weight(1f).fillMaxWidth().padding(bottom = 8.dp))
+                    unlockFooterBlock()
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = if (isCompact) Alignment.Start else Alignment.CenterHorizontally
+            ) {
+                clockHeaderBlock(Modifier.fillMaxWidth().padding(top = 12.dp))
+                notificationsBlock(Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp))
+                unlockFooterBlock()
             }
         }
 

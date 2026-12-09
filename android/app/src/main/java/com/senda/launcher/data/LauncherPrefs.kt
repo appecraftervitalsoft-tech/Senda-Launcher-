@@ -118,17 +118,29 @@ class LauncherPrefs(context: Context) {
             tempCelsius = prefs.getInt("wx_temp", 20),
             condition = condition,
             city = city,
-            updatedAtMillis = ts
+            updatedAtMillis = ts,
+            feelsLikeCelsius = if (prefs.contains("wx_feels")) prefs.getInt("wx_feels", 20) else null,
+            humidityPercent = if (prefs.contains("wx_hum")) prefs.getInt("wx_hum", 50) else null,
+            windKmh = if (prefs.contains("wx_wind")) prefs.getInt("wx_wind", 0) else null,
+            pressureHpa = if (prefs.contains("wx_press")) prefs.getInt("wx_press", 1013) else null,
+            tempMinCelsius = if (prefs.contains("wx_min")) prefs.getInt("wx_min", 15) else null,
+            tempMaxCelsius = if (prefs.contains("wx_max")) prefs.getInt("wx_max", 25) else null
         )
     }
 
     fun saveCachedWeather(info: WeatherInfo) {
-        prefs.edit()
+        val editor = prefs.edit()
             .putInt("wx_temp", info.tempCelsius)
             .putString("wx_cond", info.condition)
             .putString("wx_city", info.city)
             .putLong("wx_ts", info.updatedAtMillis)
-            .apply()
+        if (info.feelsLikeCelsius != null) editor.putInt("wx_feels", info.feelsLikeCelsius) else editor.remove("wx_feels")
+        if (info.humidityPercent != null) editor.putInt("wx_hum", info.humidityPercent) else editor.remove("wx_hum")
+        if (info.windKmh != null) editor.putInt("wx_wind", info.windKmh) else editor.remove("wx_wind")
+        if (info.pressureHpa != null) editor.putInt("wx_press", info.pressureHpa) else editor.remove("wx_press")
+        if (info.tempMinCelsius != null) editor.putInt("wx_min", info.tempMinCelsius) else editor.remove("wx_min")
+        if (info.tempMaxCelsius != null) editor.putInt("wx_max", info.tempMaxCelsius) else editor.remove("wx_max")
+        editor.apply()
     }
 
     fun loadWebShortcuts(): List<SavedWebShortcut> {
