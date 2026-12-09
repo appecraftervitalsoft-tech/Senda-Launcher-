@@ -12,18 +12,21 @@ export function generateAndroidProjectFiles(
   config: LauncherConfig,
   apps: LauncherApp[]
 ): AndroidProjectFile[] {
+  const ktEscape = (val: string) =>
+    val.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$');
+
   const pinnedPackages = apps
     .filter((a) => a.pinned)
-    .map((a) => `"${a.packageName}"`)
+    .map((a) => `"${ktEscape(a.packageName)}"`)
     .join(',\n            ');
 
   const dockPackages = (config.dockPackageNames || [])
-    .map((p) => `"${p}"`)
+    .map((p) => `"${ktEscape(p)}"`)
     .join(', ');
 
   const manualOverrides = apps
     .filter((a) => a.category !== a.autoCategory)
-    .map((a) => `"${a.packageName}" to AppCategory.${toKotlinEnum(a.category)}`)
+    .map((a) => `"${ktEscape(a.packageName)}" to AppCategory.${toKotlinEnum(a.category)}`)
     .join(',\n        ');
 
   const kotlinThemeEnum =
@@ -81,10 +84,10 @@ export function generateAndroidProjectFiles(
       : 'LockClockStyleMode.IPHONE';
 
   const warmthAlpha = ((config.readingWarmth / 100) * 0.24).toFixed(2);
-  const safeLockMessage = config.lockMessage.replace(/"/g, '\\"');
-  const safeWeatherCity = (config.weatherCity || '').replace(/"/g, '\\"');
-  const safeWeatherAppPkg = (config.weatherAppPackage || 'de.wetteronline.wetterapp').replace(/"/g, '\\"');
-  const safeTitleKt = (config.launcherName.trim() || 'Senda Launcher').replace(/"/g, '\\"');
+  const safeLockMessage = ktEscape(config.lockMessage || '');
+  const safeWeatherCity = ktEscape(config.weatherCity || '');
+  const safeWeatherAppPkg = ktEscape(config.weatherAppPackage || 'de.wetteronline.wetterapp');
+  const safeTitleKt = ktEscape(config.launcherName.trim() || 'Senda Launcher');
   const safeDrawerViewMode =
     config.drawerViewMode === 'az'
       ? 'az'
@@ -93,9 +96,9 @@ export function generateAndroidProjectFiles(
       : 'categories';
   const defaultCardsKt = (config.appCards || [])
     .map((card) => {
-      const safeId = card.id.replace(/"/g, '\\"');
-      const safeCardTitle = card.title.replace(/"/g, '\\"');
-      const pkgsList = card.packageNames.map((p) => `"${p.replace(/"/g, '\\"')}"`).join(', ');
+      const safeId = ktEscape(card.id);
+      const safeCardTitle = ktEscape(card.title);
+      const pkgsList = card.packageNames.map((p) => `"${ktEscape(p)}"`).join(', ');
       return `AppCardItem(id = "${safeId}", title = "${safeCardTitle}", packageNames = listOf(${pkgsList}))`;
     })
     .join(',\n            ');

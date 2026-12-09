@@ -182,7 +182,7 @@ export function PhoneSimulator({
   const [weather, setWeather] = useState<WeatherSnapshot>({
     tempC: 21,
     condition: 'Despejado',
-    city: config.weatherCity.trim() || 'Buenos Aires',
+    city: (config.weatherCity ?? '').trim() || 'Buenos Aires',
     feelsLikeC: 21,
     humidity: 54,
     windKmh: 12,
@@ -401,7 +401,7 @@ export function PhoneSimulator({
     if (config.dockCount === 0) return [];
     const byPkg = new Map(visibleApps.map((a) => [a.packageName, a]));
     const selected: LauncherApp[] = [];
-    for (const pkg of config.dockPackageNames) {
+    for (const pkg of config.dockPackageNames ?? []) {
       const found = byPkg.get(pkg);
       if (found && !selected.some((s) => s.id === found.id)) {
         selected.push(found);
@@ -710,13 +710,14 @@ export function PhoneSimulator({
   };
 
   const toggleDockPackage = (pkg: string) => {
-    const exists = config.dockPackageNames.includes(pkg);
+    const currentDock = config.dockPackageNames ?? [];
+    const exists = currentDock.includes(pkg);
     let next: string[];
     if (exists) {
-      next = config.dockPackageNames.filter((p) => p !== pkg);
+      next = currentDock.filter((p) => p !== pkg);
     } else {
       const limit = config.dockCount === 0 ? 4 : config.dockCount;
-      next = [...config.dockPackageNames, pkg].slice(-limit);
+      next = [...currentDock, pkg].slice(-limit);
     }
     onChangeConfig({ ...config, dockPackageNames: next });
   };
@@ -1639,7 +1640,7 @@ export function PhoneSimulator({
                   </p>
                 ) : (
                   pickerFilteredApps.map((app) => {
-                    const selected = config.dockPackageNames.includes(app.packageName);
+                    const selected = (config.dockPackageNames ?? []).includes(app.packageName);
                     return (
                       <button
                         key={app.id}
