@@ -31,10 +31,10 @@ enum class FontScaleMode(val labelEs: String, val itemSp: Int, val categorySp: I
 }
 
 enum class ClockScaleMode(val labelEs: String, val homeSp: Int, val lockSp: Int, val iphoneLockSp: Int) {
-    CHICO("Chico", 32, 46, 68),
-    MEDIANO("Mediano", 44, 60, 84),
-    GRANDE("Grande", 58, 76, 98),
-    EXTRA("Giga", 72, 92, 112)
+    CHICO("Chico", 32, 46, 118),
+    MEDIANO("Mediano", 44, 60, 144),
+    GRANDE("Grande", 58, 76, 166),
+    EXTRA("Giga", 72, 92, 188)
 }
 
 enum class LockClockStyleMode(val labelEs: String) {
@@ -57,6 +57,18 @@ enum class WeatherSourceMode(val labelEs: String, val apiModel: String?) {
     NOAA_GFS("NOAA GFS", "gfs_seamless"),
     MET_NO("MET Norway", "metno_seamless")
 }
+
+enum class DrawerViewMode(val labelEs: String) {
+    CATEGORIES("Categorías"),
+    ALPHABETICAL("A–Z"),
+    CARDS("Tarjetas")
+}
+
+data class CustomAppCard(
+    val id: String,
+    val title: String,
+    val packageNames: List<String>
+)
 
 data class InstalledApp(
     val label: String,
@@ -108,6 +120,8 @@ data class LauncherSettings(
     val iconStyle: IconStyleMode = IconStyleMode.ADAPTADO,
     val dockCount: Int = 4,
     val dockPackages: List<String> = emptyList(),
+    val drawerMode: DrawerViewMode = DrawerViewMode.CATEGORIES,
+    val customCards: List<CustomAppCard> = emptyList(),
     val showRecents: Boolean = true,
     val showNotificationsPanel: Boolean = true,
     val focusMode: Boolean = false,

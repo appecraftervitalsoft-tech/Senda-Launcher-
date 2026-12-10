@@ -36,6 +36,14 @@ export type WeatherSourceOption = 'auto' | 'ecmwf' | 'icon' | 'gfs' | 'metno';
 
 export type LockClockStyle = 'iphone' | 'minimal' | 'editorial' | 'compact';
 
+export type DrawerTab = 'categories' | 'az' | 'cards';
+
+export interface CustomAppCard {
+  id: string;
+  title: string;
+  packageNames: string[];
+}
+
 export interface LauncherApp {
   id: string;
   name: string;
@@ -68,6 +76,8 @@ export interface LauncherConfig {
   iconStyle: IconStyleOption;
   dockCount: 0 | 3 | 4 | 5;
   dockPackageNames: string[];
+  drawerMode: DrawerTab;
+  customCards: CustomAppCard[];
   showRecents: boolean;
   showNotificationsPanel: boolean;
   showCategoryCounts: boolean;

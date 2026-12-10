@@ -10,15 +10,34 @@ android {
 
     defaultConfig {
         val ciRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        val monotonicCode = ((System.currentTimeMillis() - 1700000000000L) / 10000L)
+            .toInt()
+            .coerceAtLeast(100 + ciRun)
         applicationId = "com.senda.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10 + ciRun
+        versionCode = monotonicCode
         versionName = "1.0.$ciRun"
+    }
+
+    signingConfigs {
+        val releaseStore = file("signing.jks")
+        if (releaseStore.exists()) {
+            create("release") {
+                storeFile = releaseStore
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS") ?: "senda"
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: storePassword
+            }
+        }
     }
 
     buildTypes {
         release {
+            val releaseSigning = signingConfigs.findByName("release")
+            if (releaseSigning != null) {
+                signingConfig = releaseSigning
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

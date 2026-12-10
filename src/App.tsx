@@ -4,7 +4,7 @@ import { AndroidCodeView } from './components/AndroidCodeView';
 import { CategoryManagerView } from './components/CategoryManagerView';
 import { PhoneSimulator } from './components/PhoneSimulator';
 import { StudioConfigPanel } from './components/StudioConfigPanel';
-import type { AppCategory, LauncherApp, LauncherConfig } from './types/launcher';
+import type { AppCategory, CustomAppCard, DrawerTab, LauncherApp, LauncherConfig } from './types/launcher';
 import { generateAndroidProjectFiles } from './utils/androidExport';
 import {
   ALL_CATEGORIES,
@@ -34,6 +34,8 @@ const DEFAULT_CONFIG: LauncherConfig = {
     'com.spotify.music',
     'com.android.camera2',
   ],
+  drawerMode: 'categories',
+  customCards: [],
   showRecents: true,
   showNotificationsPanel: true,
   showCategoryCounts: true,
@@ -68,8 +70,25 @@ function sanitizeConfig(raw: unknown): LauncherConfig {
   const validClockScales = ['small', 'medium', 'large', 'xlarge'] as const;
   const validIconStyles = ['adapted', 'text-only', 'original'] as const;
   const validDockCounts = [0, 3, 4, 5] as const;
+  const validDrawerModes = ['categories', 'az', 'cards'] as const;
   const validWeatherSources = ['auto', 'ecmwf', 'icon', 'gfs', 'metno'] as const;
   const validLockStyles = ['iphone', 'minimal', 'editorial', 'compact'] as const;
+
+  const sanitizedCards: CustomAppCard[] = Array.isArray(c.customCards)
+    ? c.customCards
+        .filter(
+          (card): card is CustomAppCard =>
+            Boolean(card) &&
+            typeof card.id === 'string' &&
+            typeof card.title === 'string' &&
+            Array.isArray(card.packageNames)
+        )
+        .map((card) => ({
+          id: card.id,
+          title: card.title,
+          packageNames: card.packageNames.filter((p): p is string => typeof p === 'string'),
+        }))
+    : DEFAULT_CONFIG.customCards;
 
   return {
     ...DEFAULT_CONFIG,
@@ -82,6 +101,8 @@ function sanitizeConfig(raw: unknown): LauncherConfig {
     iconStyle: validIconStyles.includes(c.iconStyle as LauncherConfig['iconStyle']) ? (c.iconStyle as LauncherConfig['iconStyle']) : DEFAULT_CONFIG.iconStyle,
     dockCount: validDockCounts.includes(c.dockCount as LauncherConfig['dockCount']) ? (c.dockCount as LauncherConfig['dockCount']) : DEFAULT_CONFIG.dockCount,
     dockPackageNames: Array.isArray(c.dockPackageNames) ? c.dockPackageNames.filter((p): p is string => typeof p === 'string') : DEFAULT_CONFIG.dockPackageNames,
+    drawerMode: validDrawerModes.includes(c.drawerMode as DrawerTab) ? (c.drawerMode as DrawerTab) : DEFAULT_CONFIG.drawerMode,
+    customCards: sanitizedCards,
     weatherCity: typeof c.weatherCity === 'string' ? c.weatherCity : DEFAULT_CONFIG.weatherCity,
     weatherUnit: c.weatherUnit === 'F' ? 'F' : 'C',
     weatherSource: validWeatherSources.includes(c.weatherSource as LauncherConfig['weatherSource']) ? (c.weatherSource as LauncherConfig['weatherSource']) : DEFAULT_CONFIG.weatherSource,

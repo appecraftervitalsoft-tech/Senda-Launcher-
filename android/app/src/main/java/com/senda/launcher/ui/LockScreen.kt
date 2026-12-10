@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -121,17 +122,6 @@ fun LockScreen(
                 horizontalAlignment = if (isCompact) Alignment.Start else Alignment.CenterHorizontally
             ) {
                 if (isIphone) {
-                    val baseIphoneSp = if (isLandscape) {
-                        clockScale.iphoneLockSp.coerceAtMost(84)
-                    } else {
-                        clockScale.iphoneLockSp
-                    }
-                    val effectiveIphoneSp = if (timeText.length > 5) {
-                        (baseIphoneSp * 0.68f).roundToInt()
-                    } else {
-                        baseIphoneSp
-                    }
-
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -164,18 +154,48 @@ fun LockScreen(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = timeText,
-                        color = fgColor,
-                        fontSize = effectiveIphoneSp.sp,
-                        lineHeight = (effectiveIphoneSp + 2).sp,
-                        fontFamily = clockFont,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-2.5).sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    BoxWithConstraints(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val condenseX = if (isLandscape) 0.74f else 0.68f
+                        val stretchY = if (isLandscape) 1.32f else 1.58f
+                        val charFactor = if (timeText.length > 5) 3.1f else 2.02f
+                        val maxFitSp = ((maxWidth.value * 0.94f) / charFactor).roundToInt().coerceAtLeast(52)
+                        val desiredSp = if (isLandscape) {
+                            (clockScale.iphoneLockSp * 0.68f).roundToInt()
+                        } else {
+                            clockScale.iphoneLockSp
+                        }
+                        val effectiveIphoneSp = minOf(desiredSp, maxFitSp).coerceIn(52, 188)
+                        val boxHeightDp = (effectiveIphoneSp * 0.84f * stretchY).dp
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(boxHeightDp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = timeText,
+                                color = fgColor.copy(alpha = 0.90f),
+                                fontSize = effectiveIphoneSp.sp,
+                                lineHeight = effectiveIphoneSp.sp,
+                                fontFamily = clockFont,
+                                fontWeight = FontWeight.Light,
+                                letterSpacing = (-3.5).sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier
+                                    .wrapContentWidth(unbounded = true)
+                                    .graphicsLayer(
+                                        scaleX = condenseX,
+                                        scaleY = stretchY
+                                    )
+                            )
+                        }
+                    }
                 } else {
                     val standardSp = if (isCompact) {
                         (clockScale.lockSp - 12).coerceAtLeast(30)

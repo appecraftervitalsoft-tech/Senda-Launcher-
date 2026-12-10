@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Battery,
   BookOpen,
   Camera,
@@ -20,11 +22,13 @@ import {
   Lock,
   Phone,
   Pin,
+  Plus,
   RotateCw,
   Search,
   Settings,
   Snowflake,
   Sun,
+  Trash2,
   Unlock,
   Wifi,
   Wind,
@@ -33,6 +37,8 @@ import {
 import type {
   AppCategory,
   ClockScaleOption,
+  CustomAppCard,
+  DrawerTab,
   FontScaleOption,
   IconStyleOption,
   LauncherApp,
@@ -161,14 +167,25 @@ export function PhoneSimulator({
 }: PhoneSimulatorProps) {
   const [now, setNow] = useState(() => new Date());
   const [query, setQuery] = useState('');
-  const [drawerTab, setDrawerTab] = useState<'categories' | 'az'>('categories');
+  const [pickerQuery, setPickerQuery] = useState('');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [expandedCategory, setExpandedCategory] = useState<AppCategory | null>(null);
+  const [editingCardId, setEditingCardId] = useState<string | 'new' | null>(null);
+  const [cardTitleDraft, setCardTitleDraft] = useState('');
+  const [cardAppsDraft, setCardAppsDraft] = useState<string[]>([]);
+  const [cardSearchQuery, setCardSearchQuery] = useState('');
   const [launchedToast, setLaunchedToast] = useState<LauncherApp | null>(null);
   const [lockNoticeToast, setLockNoticeToast] = useState<string | null>(null);
   const [showAllLockNotifs, setShowAllLockNotifs] = useState(false);
   const [phoneSubView, setPhoneSubView] = useState<'home' | 'settings' | 'edit-pinned' | 'edit-dock' | 'swap-dock' | 'pick-weather-app'>('home');
   const [dockSlotToSwap, setDockSlotToSwap] = useState<number | null>(null);
+
+  const drawerTab: DrawerTab = config.drawerMode ?? 'categories';
+  const setDrawerTab = (nextMode: DrawerTab) => {
+    setEditingCardId(null);
+    setCardSearchQuery('');
+    onChangeConfig({ ...config, drawerMode: nextMode });
+  };
   const [notifications, setNotifications] = useState<SimNotification[]>(INITIAL_NOTIFICATIONS);
   const [weather, setWeather] = useState<WeatherSnapshot>({
     tempC: 21,
@@ -209,12 +226,26 @@ export function PhoneSimulator({
     setDockSlotToSwap(null);
     setIsDrawerOpen(false);
     setQuery('');
+    setPickerQuery('');
+    setEditingCardId(null);
+    setCardSearchQuery('');
     setExpandedCategory(null);
     setHomeDragUpPx(0);
     if (homeScrollRef.current) {
       homeScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
+
+  useEffect(() => {
+    setPickerQuery('');
+  }, [phoneSubView]);
+
+  useEffect(() => {
+    if (!isDrawerOpen) {
+      setEditingCardId(null);
+      setCardSearchQuery('');
+    }
+  }, [isDrawerOpen]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 15000);
@@ -415,12 +446,88 @@ export function PhoneSimulator({
   }, [visibleApps]);
 
   const pickerFilteredApps = useMemo(() => {
+    const q = pickerQuery.trim().toLowerCase();
     return apps
-      .filter((a) => !a.hidden)
+      .filter((a) => {
+        if (a.hidden) return false;
+        if (!q) return true;
+        return (
+          a.name.toLowerCase().includes(q) ||
+          a.category.toLowerCase().includes(q) ||
+          a.packageName.toLowerCase().includes(q)
+        );
+      })
       .sort((a, b) =>
         a.pinned !== b.pinned ? (a.pinned ? -1 : 1) : a.name.localeCompare(b.name, 'es')
       );
-  }, [apps]);
+  }, [apps, pickerQuery]);
+
+  const cardPickerApps = useMemo(() => {
+    const q = cardSearchQuery.trim().toLowerCase();
+    const selectedSet = new Set(cardAppsDraft);
+    return apps
+      .filter((a) => {
+        if (a.hidden) return false;
+        if (!q) return true;
+        return (
+          a.name.toLowerCase().includes(q) ||
+          a.category.toLowerCase().includes(q) ||
+          a.packageName.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const aSel = selectedSet.has(a.packageName);
+        const bSel = selectedSet.has(b.packageName);
+        if (aSel !== bSel) return aSel ? -1 : 1;
+        return a.name.localeCompare(b.name, 'es');
+      });
+  }, [apps, cardSearchQuery, cardAppsDraft]);
+
+  const openNewCardEditor = () => {
+    setEditingCardId('new');
+    setCardTitleDraft('');
+    setCardAppsDraft([]);
+    setCardSearchQuery('');
+  };
+
+  const openEditCardEditor = (card: CustomAppCard) => {
+    setEditingCardId(card.id);
+    setCardTitleDraft(card.title);
+    setCardAppsDraft([...card.packageNames]);
+    setCardSearchQuery('');
+  };
+
+  const saveCardDraft = () => {
+    const cleanTitle = cardTitleDraft.trim() || `Tarjeta ${(config.customCards ?? []).length + 1}`;
+    const existing = config.customCards ?? [];
+    const nextCards: CustomAppCard[] =
+      editingCardId === 'new'
+        ? [...existing, { id: `card-${Date.now()}`, title: cleanTitle, packageNames: cardAppsDraft }]
+        : existing.map((c) =>
+            c.id === editingCardId ? { ...c, title: cleanTitle, packageNames: cardAppsDraft } : c
+          );
+    onChangeConfig({ ...config, customCards: nextCards });
+    setEditingCardId(null);
+    setCardSearchQuery('');
+  };
+
+  const deleteCardById = (cardId: string) => {
+    const nextCards = (config.customCards ?? []).filter((c) => c.id !== cardId);
+    onChangeConfig({ ...config, customCards: nextCards });
+    setEditingCardId(null);
+    setCardSearchQuery('');
+  };
+
+  const moveCardById = (cardId: string, delta: -1 | 1) => {
+    const existing = [...(config.customCards ?? [])];
+    const idx = existing.findIndex((c) => c.id === cardId);
+    const targetIdx = idx + delta;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= existing.length) return;
+    const tmp = existing[idx];
+    existing[idx] = existing[targetIdx];
+    existing[targetIdx] = tmp;
+    onChangeConfig({ ...config, customCards: existing });
+  };
 
   const isEReader = config.theme === 'ereader';
 
@@ -444,25 +551,29 @@ export function PhoneSimulator({
         return {
           home: 'text-[28px]',
           lock: 'text-[44px]',
-          iphoneLock: is12h ? 'text-[46px]' : 'text-[64px]',
+          iphoneLock: is12h ? 'text-[56px]' : 'text-[92px]',
+          iphoneLockLandscape: is12h ? 'text-[44px]' : 'text-[68px]',
         };
       case 'medium':
         return {
           home: 'text-[38px]',
           lock: 'text-[58px]',
-          iphoneLock: is12h ? 'text-[56px]' : 'text-[80px]',
+          iphoneLock: is12h ? 'text-[66px]' : 'text-[112px]',
+          iphoneLockLandscape: is12h ? 'text-[52px]' : 'text-[80px]',
         };
       case 'large':
         return {
           home: 'text-[48px]',
           lock: 'text-[72px]',
-          iphoneLock: is12h ? 'text-[64px]' : 'text-[92px]',
+          iphoneLock: is12h ? 'text-[74px]' : 'text-[128px]',
+          iphoneLockLandscape: is12h ? 'text-[58px]' : 'text-[90px]',
         };
       case 'xlarge':
         return {
           home: 'text-[58px]',
           lock: 'text-[84px]',
-          iphoneLock: is12h ? 'text-[70px]' : 'text-[102px]',
+          iphoneLock: is12h ? 'text-[82px]' : 'text-[142px]',
+          iphoneLockLandscape: is12h ? 'text-[64px]' : 'text-[98px]',
         };
     }
   }, [config.clockScale, config.clock24h]);
@@ -904,11 +1015,15 @@ export function PhoneSimulator({
                     </div>
 
                     <div
-                      className={`tabular-nums leading-[0.95] whitespace-nowrap font-semibold tracking-[-0.04em] pt-0.5 ${
-                        clockMetrics.iphoneLock
-                      } ${isEReader ? 'font-serif' : ''}`}
+                      className={`${isLandscape ? 'py-2.5' : 'py-5'} flex items-center justify-center`}
                     >
-                      {timeString}
+                      <div
+                        className={`tabular-nums leading-[0.82] whitespace-nowrap font-light tracking-[-0.02em] opacity-90 scale-y-[1.28] origin-center ${
+                          isLandscape ? clockMetrics.iphoneLockLandscape : clockMetrics.iphoneLock
+                        } ${isEReader ? 'font-serif' : "font-['Barlow_Condensed',sans-serif]"}`}
+                      >
+                        {timeString}
+                      </div>
                     </div>
                   </>
                 ) : (
@@ -1260,65 +1375,43 @@ export function PhoneSimulator({
                     <span className={themeClasses.muted}>{pinnedApps.length} activas →</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeConfig({ ...config, showRecents: !config.showRecents })
-                    }
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border ${themeClasses.surface}`}
-                  >
-                    <span className="font-medium">Mostrar 3 recientes</span>
-                    <span className={themeClasses.muted}>
-                      {config.showRecents ? 'Sí' : 'No'}
-                    </span>
-                  </button>
+                  <SimSwitchRow
+                    label="Mostrar 3 recientes"
+                    checked={config.showRecents}
+                    surfaceClass={themeClasses.surface}
+                    switchTheme={config.theme}
+                    onChange={(next) => onChangeConfig({ ...config, showRecents: next })}
+                  />
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeConfig({
-                        ...config,
-                        showNotificationsPanel: !config.showNotificationsPanel,
-                      })
+                  <SimSwitchRow
+                    label="Sector de notificaciones"
+                    checked={config.showNotificationsPanel}
+                    surfaceClass={themeClasses.surface}
+                    switchTheme={config.theme}
+                    onChange={(next) =>
+                      onChangeConfig({ ...config, showNotificationsPanel: next })
                     }
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border ${themeClasses.surface}`}
-                  >
-                    <span className="font-medium">Sector de notificaciones</span>
-                    <span className={themeClasses.muted}>
-                      {config.showNotificationsPanel ? 'Visible' : 'Oculto'}
-                    </span>
-                  </button>
+                  />
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeConfig({ ...config, showWeather: !config.showWeather })
-                    }
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border ${themeClasses.surface}`}
-                  >
-                    <span className="font-medium">Clima en pantalla</span>
-                    <span className={themeClasses.muted}>
-                      {config.showWeather ? 'Activo' : 'Oculto'}
-                    </span>
-                  </button>
+                  <SimSwitchRow
+                    label="Clima en pantalla"
+                    checked={config.showWeather}
+                    surfaceClass={themeClasses.surface}
+                    switchTheme={config.theme}
+                    onChange={(next) => onChangeConfig({ ...config, showWeather: next })}
+                  />
 
                   {config.showWeather && (
                     <div className="space-y-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onChangeConfig({
-                            ...config,
-                            weatherBesideClock: !config.weatherBesideClock,
-                          })
+                      <SimSwitchRow
+                        label="Clima grande junto al reloj"
+                        checked={Boolean(config.weatherBesideClock)}
+                        surfaceClass={themeClasses.surface}
+                        switchTheme={config.theme}
+                        onChange={(next) =>
+                          onChangeConfig({ ...config, weatherBesideClock: next })
                         }
-                        className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border ${themeClasses.surface}`}
-                      >
-                        <span className="font-medium">Clima grande junto al reloj</span>
-                        <span className={themeClasses.muted}>
-                          {config.weatherBesideClock ? 'Sí' : 'No'}
-                        </span>
-                      </button>
+                      />
 
                       <div className="flex items-center gap-1.5">
                         <input
@@ -1356,21 +1449,15 @@ export function PhoneSimulator({
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeConfig({
-                        ...config,
-                        lockScreenEnabled: !config.lockScreenEnabled,
-                      })
+                  <SimSwitchRow
+                    label="Pantalla de bloqueo"
+                    checked={config.lockScreenEnabled}
+                    surfaceClass={themeClasses.surface}
+                    switchTheme={config.theme}
+                    onChange={(next) =>
+                      onChangeConfig({ ...config, lockScreenEnabled: next })
                     }
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border ${themeClasses.surface}`}
-                  >
-                    <span className="font-medium">Pantalla de bloqueo</span>
-                    <span className={themeClasses.muted}>
-                      {config.lockScreenEnabled ? 'Activa' : 'Inactiva'}
-                    </span>
-                  </button>
+                  />
 
                   {config.lockScreenEnabled && (
                     <>
@@ -1405,21 +1492,15 @@ export function PhoneSimulator({
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onChangeConfig({
-                            ...config,
-                            fingerprintUnlock: !config.fingerprintUnlock,
-                          })
+                      <SimSwitchRow
+                        label="Desbloqueo por huella"
+                        checked={config.fingerprintUnlock}
+                        surfaceClass={themeClasses.surface}
+                        switchTheme={config.theme}
+                        onChange={(next) =>
+                          onChangeConfig({ ...config, fingerprintUnlock: next })
                         }
-                        className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border ${themeClasses.surface}`}
-                      >
-                        <span className="font-medium">Desbloqueo por huella</span>
-                        <span className={themeClasses.muted}>
-                          {config.fingerprintUnlock ? 'Activo' : 'No'}
-                        </span>
-                      </button>
+                      />
                     </>
                   )}
                 </div>
@@ -1442,27 +1523,56 @@ export function PhoneSimulator({
                 </div>
                 <span className={`text-xs ${themeClasses.muted}`}>{pinnedApps.length}</span>
               </div>
-              <div className="flex-1 overflow-y-auto kanso-scroll py-2 space-y-1">
-                {pickerFilteredApps.map((app) => (
-                  <button
-                    key={app.id}
-                    type="button"
-                    onClick={() => onTogglePin(app.id)}
-                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs ${themeClasses.hoverRow}`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      {renderStyledIcon(app, 'sm')}
-                      <span className="font-medium">{app.name}</span>
-                    </div>
-                    <span
-                      className={`w-5 h-5 rounded-md border flex items-center justify-center ${
-                        app.pinned ? themeClasses.toast : themeClasses.surface
-                      }`}
+              <div className="pt-2.5 pb-1 shrink-0">
+                <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border ${themeClasses.surface}`}>
+                  <Search className={`w-3.5 h-3.5 shrink-0 ${themeClasses.muted}`} />
+                  <input
+                    type="text"
+                    value={pickerQuery}
+                    onChange={(e) => setPickerQuery(e.target.value)}
+                    placeholder="Buscar aplicación para fijar..."
+                    aria-label="Buscar aplicación para fijar"
+                    className="w-full bg-transparent text-xs outline-none placeholder:opacity-50"
+                  />
+                  {pickerQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setPickerQuery('')}
+                      aria-label="Limpiar búsqueda"
+                      className={`p-0.5 rounded ${themeClasses.muted}`}
                     >
-                      {app.pinned && <Check className="w-3 h-3" />}
-                    </span>
-                  </button>
-                ))}
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="flex-1 overflow-y-auto kanso-scroll py-2 space-y-1">
+                {pickerFilteredApps.length === 0 ? (
+                  <p className={`px-2.5 py-6 text-xs text-center ${themeClasses.muted}`}>
+                    Sin coincidencias para "{pickerQuery}"
+                  </p>
+                ) : (
+                  pickerFilteredApps.map((app) => (
+                    <button
+                      key={app.id}
+                      type="button"
+                      onClick={() => onTogglePin(app.id)}
+                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs ${themeClasses.hoverRow}`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {renderStyledIcon(app, 'sm')}
+                        <span className="font-medium truncate">{app.name}</span>
+                      </div>
+                      <span
+                        className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                          app.pinned ? themeClasses.toast : themeClasses.surface
+                        }`}
+                      >
+                        {app.pinned && <Check className="w-3 h-3" />}
+                      </span>
+                    </button>
+                  ))
+                )}
               </div>
             </div>
           ) : phoneSubView === 'edit-dock' ? (
@@ -1483,6 +1593,29 @@ export function PhoneSimulator({
                   </span>
                 </div>
               </div>
+              <div className="pt-2.5 pb-1 shrink-0">
+                <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border ${themeClasses.surface}`}>
+                  <Search className={`w-3.5 h-3.5 shrink-0 ${themeClasses.muted}`} />
+                  <input
+                    type="text"
+                    value={pickerQuery}
+                    onChange={(e) => setPickerQuery(e.target.value)}
+                    placeholder="Buscar aplicación..."
+                    aria-label="Buscar aplicación para el dock"
+                    className="w-full bg-transparent text-xs outline-none placeholder:opacity-50"
+                  />
+                  {pickerQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setPickerQuery('')}
+                      aria-label="Limpiar búsqueda"
+                      className={`p-0.5 rounded ${themeClasses.muted}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
               <div className="flex-1 overflow-y-auto kanso-scroll py-2 space-y-1">
                 {pickerFilteredApps.map((app) => {
                   const selected = (config.dockPackageNames ?? []).includes(app.packageName);
@@ -1493,12 +1626,12 @@ export function PhoneSimulator({
                       onClick={() => toggleDockPackage(app.packageName)}
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs ${themeClasses.hoverRow}`}
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         {renderStyledIcon(app, 'sm')}
-                        <span className="font-medium">{app.name}</span>
+                        <span className="font-medium truncate">{app.name}</span>
                       </div>
                       <span
-                        className={`w-5 h-5 rounded-md border flex items-center justify-center ${
+                        className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
                           selected ? themeClasses.toast : themeClasses.surface
                         }`}
                       >
@@ -1530,6 +1663,29 @@ export function PhoneSimulator({
                   </span>
                 </div>
               </div>
+              <div className="pt-2.5 pb-1 shrink-0">
+                <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border ${themeClasses.surface}`}>
+                  <Search className={`w-3.5 h-3.5 shrink-0 ${themeClasses.muted}`} />
+                  <input
+                    type="text"
+                    value={pickerQuery}
+                    onChange={(e) => setPickerQuery(e.target.value)}
+                    placeholder="Buscar aplicación..."
+                    aria-label="Buscar aplicación para cambiar dock"
+                    className="w-full bg-transparent text-xs outline-none placeholder:opacity-50"
+                  />
+                  {pickerQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setPickerQuery('')}
+                      aria-label="Limpiar búsqueda"
+                      className={`p-0.5 rounded ${themeClasses.muted}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
               <div className="flex-1 overflow-y-auto kanso-scroll py-2 space-y-1">
                 {pickerFilteredApps.map((app) => {
                   const isCurrent = dockApps[dockSlotToSwap ?? 0]?.packageName === app.packageName;
@@ -1540,12 +1696,12 @@ export function PhoneSimulator({
                       onClick={() => replaceDockSlot(dockSlotToSwap ?? 0, app.packageName)}
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs ${themeClasses.hoverRow}`}
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         {renderStyledIcon(app, 'sm')}
-                        <span className="font-medium">{app.name}</span>
+                        <span className="font-medium truncate">{app.name}</span>
                       </div>
                       {isCurrent && (
-                        <span className={`text-[11px] font-medium ${themeClasses.muted}`}>
+                        <span className={`text-[11px] font-medium shrink-0 ${themeClasses.muted}`}>
                           Actual
                         </span>
                       )}
@@ -1570,6 +1726,29 @@ export function PhoneSimulator({
                   <span className="text-sm font-semibold">App de clima al tocar</span>
                 </div>
               </div>
+              <div className="pt-2.5 pb-1 shrink-0">
+                <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border ${themeClasses.surface}`}>
+                  <Search className={`w-3.5 h-3.5 shrink-0 ${themeClasses.muted}`} />
+                  <input
+                    type="text"
+                    value={pickerQuery}
+                    onChange={(e) => setPickerQuery(e.target.value)}
+                    placeholder="Buscar aplicación..."
+                    aria-label="Buscar aplicación de clima"
+                    className="w-full bg-transparent text-xs outline-none placeholder:opacity-50"
+                  />
+                  {pickerQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setPickerQuery('')}
+                      aria-label="Limpiar búsqueda"
+                      className={`p-0.5 rounded ${themeClasses.muted}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
               <div className="flex-1 overflow-y-auto kanso-scroll py-2 space-y-1">
                 {pickerFilteredApps.map((app) => {
                   const selected = config.weatherAppPackage === app.packageName;
@@ -1583,11 +1762,11 @@ export function PhoneSimulator({
                       }}
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs ${themeClasses.hoverRow}`}
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         {renderStyledIcon(app, 'sm')}
-                        <span className="font-medium">{app.name}</span>
+                        <span className="font-medium truncate">{app.name}</span>
                       </div>
-                      {selected && <Check className="w-3.5 h-3.5" />}
+                      {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
                     </button>
                   );
                 })}
@@ -1679,7 +1858,7 @@ export function PhoneSimulator({
 
                   <div className="flex-1 min-w-0 flex items-center gap-7 pt-5">
                     {/* Left: Giant Desk Clock & Date */}
-                    <div className="flex-1 min-w-0 flex flex-col justify-center">
+                    <div className="flex-1 min-w-0 flex flex-col justify-center items-center text-center">
                       <div
                         className={`text-[68px] sm:text-[78px] leading-[0.95] font-light tracking-[-0.04em] tabular-nums ${
                           isEReader ? 'font-serif' : ''
@@ -2216,6 +2395,15 @@ export function PhoneSimulator({
                       >
                         A–Z
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setDrawerTab('cards')}
+                        className={`font-medium transition-opacity whitespace-nowrap ${
+                          drawerTab === 'cards' ? 'opacity-100 underline underline-offset-8' : 'opacity-50 hover:opacity-80'
+                        }`}
+                      >
+                        Tarjetas
+                      </button>
                     </div>
                   </div>
 
@@ -2230,6 +2418,244 @@ export function PhoneSimulator({
                         </p>
                       ) : (
                         visibleApps.map((app) => renderAppItem(app, true))
+                      )
+                    ) : drawerTab === 'cards' ? (
+                      editingCardId !== null ? (
+                        <div className="space-y-3 pb-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold">
+                              {editingCardId === 'new' ? 'Nueva tarjeta' : 'Editar tarjeta'}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingCardId(null);
+                                  setCardSearchQuery('');
+                                }}
+                                className={`px-2.5 py-1 rounded-lg border text-[11px] ${themeClasses.surface}`}
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={saveCardDraft}
+                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${themeClasses.toast}`}
+                              >
+                                Guardar
+                              </button>
+                            </div>
+                          </div>
+
+                          <input
+                            type="text"
+                            value={cardTitleDraft}
+                            onChange={(e) => setCardTitleDraft(e.target.value)}
+                            placeholder="Nombre de la tarjeta (ej. Trabajo, Banco)"
+                            className={`w-full px-3 py-2 rounded-xl border text-xs bg-transparent outline-none ${themeClasses.surface}`}
+                          />
+
+                          {editingCardId === 'new' && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {['Trabajo', 'Finanzas', 'Día a día', 'Viajes', 'Salud'].map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => setCardTitleDraft(preset)}
+                                  className={`px-2 py-1 rounded-lg border text-[11px] ${themeClasses.surface}`}
+                                >
+                                  {preset}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {editingCardId !== 'new' && (
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => moveCardById(editingCardId, -1)}
+                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] ${themeClasses.surface}`}
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                  <span>Subir</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => moveCardById(editingCardId, 1)}
+                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] ${themeClasses.surface}`}
+                                >
+                                  <ArrowDown className="w-3 h-3" />
+                                  <span>Bajar</span>
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => deleteCardById(editingCardId)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] text-rose-500 ${themeClasses.surface}`}
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Eliminar</span>
+                              </button>
+                            </div>
+                          )}
+
+                          <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border ${themeClasses.surface}`}>
+                            <Search className={`w-3.5 h-3.5 shrink-0 ${themeClasses.muted}`} />
+                            <input
+                              type="text"
+                              value={cardSearchQuery}
+                              onChange={(e) => setCardSearchQuery(e.target.value)}
+                              placeholder="Buscar app para esta tarjeta..."
+                              className="w-full bg-transparent text-xs outline-none placeholder:opacity-50"
+                            />
+                            {cardSearchQuery && (
+                              <button
+                                type="button"
+                                onClick={() => setCardSearchQuery('')}
+                                className={`p-0.5 rounded ${themeClasses.muted}`}
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+
+                          <div className={`text-[11px] ${themeClasses.muted}`}>
+                            Seleccionadas: {cardAppsDraft.length}
+                          </div>
+
+                          <div className="space-y-1">
+                            {cardPickerApps.map((app) => {
+                              const selected = cardAppsDraft.includes(app.packageName);
+                              return (
+                                <button
+                                  key={`card-pick-${app.id}`}
+                                  type="button"
+                                  onClick={() =>
+                                    setCardAppsDraft((prev) =>
+                                      prev.includes(app.packageName)
+                                        ? prev.filter((p) => p !== app.packageName)
+                                        : [...prev, app.packageName]
+                                    )
+                                  }
+                                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs ${themeClasses.hoverRow}`}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    {renderStyledIcon(app, 'sm')}
+                                    <span className="font-medium truncate">{app.name}</span>
+                                  </div>
+                                  <span
+                                    className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                                      selected ? themeClasses.toast : themeClasses.surface
+                                    }`}
+                                  >
+                                    {selected && <Check className="w-3 h-3" />}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-3 pb-3">
+                          <div className="flex items-center justify-between px-1">
+                            <span className={`text-[11px] ${themeClasses.muted}`}>
+                              {(config.customCards ?? []).length === 0
+                                ? 'Organizá tus apps por tarjetas'
+                                : `${(config.customCards ?? []).length} ${(config.customCards ?? []).length === 1 ? 'tarjeta' : 'tarjetas'}`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={openNewCardEditor}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium ${themeClasses.surface}`}
+                            >
+                              <Plus className="w-3 h-3" />
+                              <span>Nueva tarjeta</span>
+                            </button>
+                          </div>
+
+                          {(config.customCards ?? []).length === 0 ? (
+                            <div className={`rounded-2xl border p-4 text-center space-y-2.5 ${themeClasses.surface}`}>
+                              <div className="text-xs font-semibold">
+                                Elegí tus apps y armá tus tarjetas
+                              </div>
+                              <p className={`text-[11px] leading-relaxed ${themeClasses.muted}`}>
+                                Agrupá las apps que quieras en tarjetas personalizadas como Trabajo, Banco o Viajes.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={openNewCardEditor}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium ${themeClasses.toast}`}
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Crear primera tarjeta</span>
+                              </button>
+                            </div>
+                          ) : (
+                            (config.customCards ?? []).map((card) => {
+                              const byPkg = new Map(visibleApps.map((a) => [a.packageName, a]));
+                              const cardApps = card.packageNames
+                                .map((pkg) => byPkg.get(pkg))
+                                .filter((a): a is LauncherApp => Boolean(a));
+                              return (
+                                <div
+                                  key={card.id}
+                                  className={`rounded-2xl border p-3.5 space-y-2.5 ${themeClasses.surface}`}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-semibold truncate">{card.title}</div>
+                                      <div className={`text-[11px] ${themeClasses.muted}`}>
+                                        {cardApps.length} {cardApps.length === 1 ? 'app' : 'apps'}
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditCardEditor(card)}
+                                      className={`px-2 py-1 rounded-lg border text-[11px] ${themeClasses.hoverRow} ${themeClasses.subtleBorder}`}
+                                    >
+                                      Editar
+                                    </button>
+                                  </div>
+
+                                  {cardApps.length === 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditCardEditor(card)}
+                                      className={`w-full py-3 rounded-xl border border-dashed text-[11px] ${themeClasses.muted} ${themeClasses.subtleBorder}`}
+                                    >
+                                      Tocá Editar para elegir apps
+                                    </button>
+                                  ) : (
+                                    <div className="grid grid-cols-3 gap-2">
+                                      {cardApps.map((app) => (
+                                        <button
+                                          key={`${card.id}-${app.id}`}
+                                          type="button"
+                                          onClick={() => {
+                                            setIsDrawerOpen(false);
+                                            handleOpenApp(app);
+                                          }}
+                                          className={`flex flex-col items-center justify-center gap-1.5 p-2 rounded-xl border min-h-[60px] ${themeClasses.gridTile}`}
+                                        >
+                                          {renderStyledIcon(app, 'sm') ?? (
+                                            <span className="text-[11px] font-semibold opacity-70">
+                                              {app.name.slice(0, 2).toUpperCase()}
+                                            </span>
+                                          )}
+                                          <span className={`${fontMetrics.compact} font-medium truncate w-full text-center`}>
+                                            {app.name}
+                                          </span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
                       )
                     ) : drawerTab === 'az' ? (
                       <div
@@ -2424,5 +2850,52 @@ export function PhoneSimulator({
         </button>
       </div>
     </div>
+  );
+}
+
+function SimSwitchRow({
+  label,
+  checked,
+  surfaceClass,
+  switchTheme,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  surfaceClass: string;
+  switchTheme: LauncherTheme;
+  onChange: (next: boolean) => void;
+}) {
+  const isLight = switchTheme === 'paper' || switchTheme === 'ereader';
+  const trackClass = checked
+    ? isLight
+      ? 'bg-zinc-900'
+      : 'bg-zinc-100'
+    : isLight
+    ? 'bg-zinc-300'
+    : 'bg-zinc-700';
+  const thumbClass = checked
+    ? isLight
+      ? 'bg-white translate-x-4'
+      : 'bg-zinc-900 translate-x-4'
+    : 'bg-white translate-x-0.5';
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border ${surfaceClass}`}
+    >
+      <span className="font-medium text-left">{label}</span>
+      <span
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${trackClass}`}
+      >
+        <span
+          className={`inline-block h-3.5 w-3.5 transform rounded-full transition-transform ${thumbClass}`}
+        />
+      </span>
+    </button>
   );
 }

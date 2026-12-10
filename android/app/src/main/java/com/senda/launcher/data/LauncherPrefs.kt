@@ -2,6 +2,8 @@ package com.senda.launcher.data
 
 import android.content.Context
 import com.senda.launcher.model.ClockScaleMode
+import com.senda.launcher.model.CustomAppCard
+import com.senda.launcher.model.DrawerViewMode
 import com.senda.launcher.model.FontScaleMode
 import com.senda.launcher.model.IconStyleMode
 import com.senda.launcher.model.LauncherSettings
@@ -64,6 +66,7 @@ class LauncherPrefs(context: Context) {
         val lockStyleName = safeString("lock_clock_style", LockClockStyleMode.IPHONE.name)
         val iconName = safeString("icon_style", IconStyleMode.ADAPTADO.name)
         val sourceName = safeString("weather_source", WeatherSourceMode.AUTO.name)
+        val drawerModeName = safeString("drawer_mode", DrawerViewMode.CATEGORIES.name)
 
         val theme = LauncherThemeMode.entries.firstOrNull { it.name == themeName } ?: LauncherThemeMode.AMOLED
         val fontScale = FontScaleMode.entries.firstOrNull { it.name == fontName } ?: FontScaleMode.GRANDE
@@ -71,11 +74,13 @@ class LauncherPrefs(context: Context) {
         val lockClockStyle = LockClockStyleMode.entries.firstOrNull { it.name == lockStyleName } ?: LockClockStyleMode.IPHONE
         val iconStyle = IconStyleMode.entries.firstOrNull { it.name == iconName } ?: IconStyleMode.ADAPTADO
         val weatherSource = WeatherSourceMode.entries.firstOrNull { it.name == sourceName } ?: WeatherSourceMode.AUTO
+        val drawerMode = DrawerViewMode.entries.firstOrNull { it.name == drawerModeName } ?: DrawerViewMode.CATEGORIES
 
         val dockRaw = safeString("dock_packages", "")
         val dockList = dockRaw.split("|").map { it.trim() }.filter { it.isNotEmpty() }
         val rawDockCount = safeInt("dock_count", 4)
         val dockCount = if (rawDockCount in listOf(0, 3, 4, 5)) rawDockCount else 4
+        val customCards = parseCustomCards(safeNullableString("custom_cards_json"))
 
         return LauncherSettings(
             theme = theme,
@@ -84,6 +89,8 @@ class LauncherPrefs(context: Context) {
             iconStyle = iconStyle,
             dockCount = dockCount,
             dockPackages = dockList,
+            drawerMode = drawerMode,
+            customCards = customCards,
             showRecents = safeBoolean("show_recents", true),
             showNotificationsPanel = safeBoolean("show_notifications_panel", true),
             focusMode = safeBoolean("focus_mode", false),
@@ -109,6 +116,8 @@ class LauncherPrefs(context: Context) {
                 .putString("icon_style", settings.iconStyle.name)
                 .putInt("dock_count", settings.dockCount)
                 .putString("dock_packages", settings.dockPackages.joinToString("|"))
+                .putString("drawer_mode", settings.drawerMode.name)
+                .putString("custom_cards_json", serializeCustomCards(settings.customCards))
                 .putBoolean("show_recents", settings.showRecents)
                 .putBoolean("show_notifications_panel", settings.showNotificationsPanel)
                 .putBoolean("focus_mode", settings.focusMode)
@@ -123,6 +132,50 @@ class LauncherPrefs(context: Context) {
                 .apply()
         } catch (_: Throwable) {
         }
+    }
+
+    private fun parseCustomCards(raw: String?): List<CustomAppCard> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<CustomAppCard>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id").trim()
+                val title = obj.optString("title").trim()
+                if (id.isEmpty() || title.isEmpty()) continue
+                val pkgsArr = obj.optJSONArray("packageNames")
+                val pkgs = mutableListOf<String>()
+                if (pkgsArr != null) {
+                    for (j in 0 until pkgsArr.length()) {
+                        val pkg = pkgsArr.optString(j).trim()
+                        if (pkg.isNotEmpty() && !pkgs.contains(pkg)) {
+                            pkgs.add(pkg)
+                        }
+                    }
+                }
+                list.add(CustomAppCard(id = id, title = title, packageNames = pkgs))
+            }
+            list
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun serializeCustomCards(cards: List<CustomAppCard>): String {
+        val arr = JSONArray()
+        cards.forEach { card ->
+            val pkgsArr = JSONArray()
+            card.packageNames.forEach { pkgsArr.put(it) }
+            arr.put(
+                JSONObject().apply {
+                    put("id", card.id)
+                    put("title", card.title)
+                    put("packageNames", pkgsArr)
+                }
+            )
+        }
+        return arr.toString()
     }
 
     fun loadPinnedPackages(): Set<String> {

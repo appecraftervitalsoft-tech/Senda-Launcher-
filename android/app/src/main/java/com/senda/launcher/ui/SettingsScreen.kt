@@ -12,6 +12,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -52,6 +54,7 @@ fun SettingsScreen(
     onClose: () -> Unit
 ) {
     var page by remember(initialPage) { mutableStateOf(initialPage) }
+    var pickerQuery by remember(page) { mutableStateOf("") }
     var cityInput by remember(settings.weatherCity) { mutableStateOf(settings.weatherCity) }
     var webAppTitle by remember { mutableStateOf("") }
     var webAppUrl by remember { mutableStateOf("") }
@@ -114,11 +117,33 @@ fun SettingsScreen(
         val orderedApps = remember(apps, pinnedPackages) {
             apps.sortedByDescending { pinnedPackages.contains(it.packageName) || it.isPinned }
         }
+        val filteredPickerApps = remember(orderedApps, pickerQuery) {
+            val q = pickerQuery.trim()
+            if (q.isEmpty()) {
+                orderedApps
+            } else {
+                orderedApps.filter {
+                    it.label.contains(q, ignoreCase = true) ||
+                        it.category.labelEs.contains(q, ignoreCase = true) ||
+                        it.packageName.contains(q, ignoreCase = true)
+                }
+            }
+        }
 
         if (swapSlotIndex != null) {
             val currentPkg = dockApps.getOrNull(swapSlotIndex)?.packageName
-            LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(orderedApps, key = { "swap_${it.packageName}" }) { app ->
+            PickerSearchField(
+                value = pickerQuery,
+                onValueChange = { pickerQuery = it },
+                placeholder = "Buscar aplicación...",
+                fgColor = fgColor,
+                surfaceColor = surfaceColor,
+                mutedColor = mutedColor,
+                fontFamily = fontFamily,
+                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+            )
+            LazyColumn(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
+                items(filteredPickerApps, key = { "swap_${it.packageName}" }) { app ->
                     val isCurrent = app.packageName == currentPkg
                     Row(
                         modifier = Modifier
@@ -145,8 +170,18 @@ fun SettingsScreen(
                 }
             }
         } else if (page == "weather_app") {
-            LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(orderedApps, key = { "wx_${it.packageName}" }) { app ->
+            PickerSearchField(
+                value = pickerQuery,
+                onValueChange = { pickerQuery = it },
+                placeholder = "Buscar aplicación...",
+                fgColor = fgColor,
+                surfaceColor = surfaceColor,
+                mutedColor = mutedColor,
+                fontFamily = fontFamily,
+                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+            )
+            LazyColumn(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
+                items(filteredPickerApps, key = { "wx_${it.packageName}" }) { app ->
                     val isSelected = app.packageName == settings.weatherAppPackage
                     Row(
                         modifier = Modifier
@@ -176,34 +211,66 @@ fun SettingsScreen(
                 }
             }
         } else if (page == "pinned") {
-            LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(orderedApps, key = { it.packageName }) { app ->
-                    val isPinned = pinnedPackages.contains(app.packageName)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onTogglePinned(app.packageName) }
-                            .padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = app.label, color = fgColor, fontSize = 16.sp, fontFamily = fontFamily)
-                            Text(text = app.category.labelEs, color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
-                        }
+            PickerSearchField(
+                value = pickerQuery,
+                onValueChange = { pickerQuery = it },
+                placeholder = "Buscar aplicación para fijar...",
+                fgColor = fgColor,
+                surfaceColor = surfaceColor,
+                mutedColor = mutedColor,
+                fontFamily = fontFamily,
+                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+            )
+            LazyColumn(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
+                if (filteredPickerApps.isEmpty()) {
+                    item(key = "pinned_empty") {
                         Text(
-                            text = if (isPinned) "Fijada" else "Fijar",
-                            color = if (isPinned) fgColor else mutedColor,
+                            text = "Sin coincidencias para \"$pickerQuery\"",
+                            color = mutedColor,
                             fontSize = 13.sp,
-                            fontWeight = if (isPinned) FontWeight.SemiBold else FontWeight.Normal,
-                            fontFamily = fontFamily
+                            fontFamily = fontFamily,
+                            modifier = Modifier.padding(vertical = 20.dp)
                         )
+                    }
+                } else {
+                    items(filteredPickerApps, key = { it.packageName }) { app ->
+                        val isPinned = pinnedPackages.contains(app.packageName)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onTogglePinned(app.packageName) }
+                                .padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = app.label, color = fgColor, fontSize = 16.sp, fontFamily = fontFamily)
+                                Text(text = app.category.labelEs, color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
+                            }
+                            Text(
+                                text = if (isPinned) "Fijada" else "Fijar",
+                                color = if (isPinned) fgColor else mutedColor,
+                                fontSize = 13.sp,
+                                fontWeight = if (isPinned) FontWeight.SemiBold else FontWeight.Normal,
+                                fontFamily = fontFamily
+                            )
+                        }
                     }
                 }
             }
         } else if (page == "dock") {
-            LazyColumn(modifier = Modifier.weight(1f).padding(top = 8.dp)) {
-                items(orderedApps, key = { it.packageName }) { app ->
+            PickerSearchField(
+                value = pickerQuery,
+                onValueChange = { pickerQuery = it },
+                placeholder = "Buscar aplicación...",
+                fgColor = fgColor,
+                surfaceColor = surfaceColor,
+                mutedColor = mutedColor,
+                fontFamily = fontFamily,
+                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+            )
+            LazyColumn(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
+                items(filteredPickerApps, key = { it.packageName }) { app ->
                     val inDock = settings.dockPackages.contains(app.packageName)
                     Row(
                         modifier = Modifier
@@ -377,14 +444,15 @@ fun SettingsScreen(
                         )
                     }
                 }
-                SettingsActionRow(
+                SettingsSwitchRow(
                     title = "Sector de notificaciones en pantalla",
-                    value = if (settings.showNotificationsPanel) "Visible" else "Oculto",
+                    checked = settings.showNotificationsPanel,
                     fgColor = fgColor,
+                    surfaceColor = surfaceColor,
                     mutedColor = mutedColor,
                     fontFamily = fontFamily,
-                    onClick = {
-                        onUpdateSettings(settings.copy(showNotificationsPanel = !settings.showNotificationsPanel))
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings(settings.copy(showNotificationsPanel = enabled))
                     }
                 )
                 SettingsActionRow(
@@ -409,25 +477,29 @@ fun SettingsScreen(
                 HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
 
                 // Clima en pantalla
-                SettingsActionRow(
+                SettingsSwitchRow(
                     title = "Clima en pantalla",
-                    value = if (settings.showWeather) "Activo" else "Oculto",
+                    checked = settings.showWeather,
                     fgColor = fgColor,
+                    surfaceColor = surfaceColor,
                     mutedColor = mutedColor,
                     fontFamily = fontFamily,
-                    onClick = { onUpdateSettings(settings.copy(showWeather = !settings.showWeather)) }
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings(settings.copy(showWeather = enabled))
+                    }
                 )
 
                 if (settings.showWeather) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SettingsActionRow(
+                        SettingsSwitchRow(
                             title = "Icono de clima grande junto al reloj",
-                            value = if (settings.weatherBesideClock) "Activado" else "Desactivado",
+                            checked = settings.weatherBesideClock,
                             fgColor = fgColor,
+                            surfaceColor = surfaceColor,
                             mutedColor = mutedColor,
                             fontFamily = fontFamily,
-                            onClick = {
-                                onUpdateSettings(settings.copy(weatherBesideClock = !settings.weatherBesideClock))
+                            onCheckedChange = { enabled ->
+                                onUpdateSettings(settings.copy(weatherBesideClock = enabled))
                             }
                         )
                         Row(
@@ -542,21 +614,27 @@ fun SettingsScreen(
                     fontFamily = fontFamily,
                     onClick = { page = "pinned" }
                 )
-                SettingsActionRow(
+                SettingsSwitchRow(
                     title = "Mostrar 3 apps recientes junto a fijadas",
-                    value = if (settings.showRecents) "Activado" else "Desactivado",
+                    checked = settings.showRecents,
                     fgColor = fgColor,
+                    surfaceColor = surfaceColor,
                     mutedColor = mutedColor,
                     fontFamily = fontFamily,
-                    onClick = { onUpdateSettings(settings.copy(showRecents = !settings.showRecents)) }
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings(settings.copy(showRecents = enabled))
+                    }
                 )
-                SettingsActionRow(
+                SettingsSwitchRow(
                     title = "Modo enfoque (ocultar Social y Juegos)",
-                    value = if (settings.focusMode) "Activado" else "Desactivado",
+                    checked = settings.focusMode,
                     fgColor = fgColor,
+                    surfaceColor = surfaceColor,
                     mutedColor = mutedColor,
                     fontFamily = fontFamily,
-                    onClick = { onUpdateSettings(settings.copy(focusMode = !settings.focusMode)) }
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings(settings.copy(focusMode = enabled))
+                    }
                 )
 
                 HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
@@ -670,13 +748,16 @@ fun SettingsScreen(
                 HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
 
                 OptionSectionTitle("Pantalla de bloqueo y huella", mutedColor, fontFamily)
-                SettingsActionRow(
+                SettingsSwitchRow(
                     title = "Pantalla de bloqueo de Senda",
-                    value = if (settings.lockScreenEnabled) "Activa" else "Inactiva",
+                    checked = settings.lockScreenEnabled,
                     fgColor = fgColor,
+                    surfaceColor = surfaceColor,
                     mutedColor = mutedColor,
                     fontFamily = fontFamily,
-                    onClick = { onUpdateSettings(settings.copy(lockScreenEnabled = !settings.lockScreenEnabled)) }
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings(settings.copy(lockScreenEnabled = enabled))
+                    }
                 )
                 if (settings.lockScreenEnabled) {
                     OptionSectionTitle("Estilo del reloj de bloqueo", mutedColor, fontFamily)
@@ -695,23 +776,19 @@ fun SettingsScreen(
                         }
                     }
 
-                    SettingsActionRow(
+                    SettingsSwitchRow(
                         title = "Desbloqueo por huella",
-                        value = if (!biometricAvailable) {
-                            "Configurar en tel."
-                        } else if (settings.fingerprintUnlock) {
-                            "Activado"
-                        } else {
-                            "Desactivado"
-                        },
+                        subtitle = if (!biometricAvailable) "Configurar primero en ajustes del sistema" else null,
+                        checked = biometricAvailable && settings.fingerprintUnlock,
                         fgColor = fgColor,
+                        surfaceColor = surfaceColor,
                         mutedColor = mutedColor,
                         fontFamily = fontFamily,
-                        onClick = {
+                        onCheckedChange = { enabled ->
                             if (!biometricAvailable) {
                                 onOpenSecuritySettings()
                             } else {
-                                onUpdateSettings(settings.copy(fingerprintUnlock = !settings.fingerprintUnlock))
+                                onUpdateSettings(settings.copy(fingerprintUnlock = enabled))
                             }
                         }
                     )
@@ -790,5 +867,102 @@ private fun SettingsActionRow(
     ) {
         Text(text = title, color = fgColor, fontSize = 15.sp, fontFamily = fontFamily, modifier = Modifier.weight(1f))
         Text(text = value, color = mutedColor, fontSize = 13.sp, fontFamily = fontFamily)
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    checked: Boolean,
+    fgColor: Color,
+    surfaceColor: Color,
+    mutedColor: Color,
+    fontFamily: FontFamily,
+    subtitle: String? = null,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(text = title, color = fgColor, fontSize = 15.sp, fontFamily = fontFamily)
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = mutedColor,
+                    fontSize = 12.sp,
+                    fontFamily = fontFamily,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = surfaceColor,
+                checkedTrackColor = fgColor,
+                checkedBorderColor = fgColor,
+                uncheckedThumbColor = mutedColor,
+                uncheckedTrackColor = surfaceColor,
+                uncheckedBorderColor = mutedColor.copy(alpha = 0.45f)
+            )
+        )
+    }
+}
+
+@Composable
+private fun PickerSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    fgColor: Color,
+    surfaceColor: Color,
+    mutedColor: Color,
+    fontFamily: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(surfaceColor, RoundedCornerShape(12.dp))
+            .border(1.dp, mutedColor.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    color = mutedColor,
+                    fontSize = 14.sp,
+                    fontFamily = fontFamily
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(color = fgColor, fontSize = 14.sp, fontFamily = fontFamily),
+                cursorBrush = SolidColor(fgColor),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (value.isNotEmpty()) {
+            Text(
+                text = "×",
+                color = mutedColor,
+                fontSize = 18.sp,
+                modifier = Modifier
+                    .clickable { onValueChange("") }
+                    .padding(start = 10.dp)
+            )
+        }
     }
 }

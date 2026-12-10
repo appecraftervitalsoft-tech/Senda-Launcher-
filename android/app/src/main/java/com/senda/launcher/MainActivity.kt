@@ -50,6 +50,8 @@ class MainActivity : FragmentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var activeBiometricPrompt: BiometricPrompt? = null
     private var biometricPromptInFlight = false
+    private var dismissKeyguardInFlight = false
+    private var sawSystemKeyguardLocked = false
     private var suppressAutoBiometricOnce = false
     private var receiversRegistered = false
 
@@ -90,16 +92,27 @@ class MainActivity : FragmentActivity() {
                     Intent.ACTION_SCREEN_OFF -> {
                         suppressAutoBiometricOnce = false
                         biometricPromptInFlight = false
+                        dismissKeyguardInFlight = false
                         activeBiometricPrompt?.cancelAuthentication()
                         activeBiometricPrompt = null
                         if (settingsState.lockScreenEnabled) {
                             isLockedState = true
+                            sawSystemKeyguardLocked = isSystemKeyguardLocked()
                             configureShowWhenLocked(true)
+                            mainHandler.postDelayed({
+                                if (isLockedState && isSystemKeyguardLocked()) {
+                                    sawSystemKeyguardLocked = true
+                                }
+                            }, 450L)
                         }
                     }
                     Intent.ACTION_SCREEN_ON -> {
                         suppressAutoBiometricOnce = false
+                        syncSystemKeyguardState()
                         if (settingsState.lockScreenEnabled && isLockedState) {
+                            if (isSystemKeyguardLocked()) {
+                                sawSystemKeyguardLocked = true
+                            }
                             configureShowWhenLocked(true)
                             try {
                                 val showLock = Intent(this@MainActivity, MainActivity::class.java).apply {
@@ -113,6 +126,7 @@ class MainActivity : FragmentActivity() {
                     }
                     Intent.ACTION_USER_PRESENT -> {
                         // Si el sensor lateral o bloqueo del sistema desbloqueó el dispositivo, desbloqueamos Senda también
+                        sawSystemKeyguardLocked = false
                         if (isLockedState) {
                             unlockScreen()
                         }
@@ -273,32 +287,20 @@ class MainActivity : FragmentActivity() {
                     fingerprintEnabled = settingsState.fingerprintUnlock && biometricAvailable,
                     fingerprintHint = lockErrorHint,
                     onOpenNotification = { item ->
-                        if (settingsState.fingerprintUnlock && biometricAvailable) {
-                            suppressAutoBiometricOnce = false
-                            promptFingerprintUnlock {
-                                unlockScreen()
-                                openNotificationItem(item)
-                            }
-                        } else {
-                            unlockScreen()
+                        authenticateAndUnlock {
                             openNotificationItem(item)
                         }
                     },
                     onRequestNotificationAccess = {
-                        unlockScreen()
-                        NotificationStore.openPermissionSettings(this@MainActivity)
+                        authenticateAndUnlock {
+                            NotificationStore.openPermissionSettings(this@MainActivity)
+                        }
                     },
                     onFingerprintUnlock = {
-                        suppressAutoBiometricOnce = false
-                        promptFingerprintUnlock { unlockScreen() }
+                        authenticateAndUnlock {}
                     },
                     onUnlock = {
-                        if (settingsState.fingerprintUnlock && biometricAvailable) {
-                            suppressAutoBiometricOnce = false
-                            promptFingerprintUnlock { unlockScreen() }
-                        } else {
-                            unlockScreen()
-                        }
+                        authenticateAndUnlock {}
                     },
                     onQuickDialer = {
                         try {
@@ -430,6 +432,14 @@ class MainActivity : FragmentActivity() {
                         settingsState = next
                         prefs.saveSettings(next)
                     },
+                    onUpdateSettings = { next ->
+                        val focusChanged = next.focusMode != settingsState.focusMode
+                        settingsState = next
+                        prefs.saveSettings(next)
+                        if (focusChanged) {
+                            reloadAppsList()
+                        }
+                    },
                     onWeatherClick = { openSelectedWeatherApp() },
                     onOpenNotification = { item -> openNotificationItem(item) },
                     onDismissNotification = { key -> NotificationStore.dismiss(key) },
@@ -462,11 +472,17 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         try {
             setIntent(intent)
+            syncSystemKeyguardState()
             if (handleIncomingShortcutIntent(intent)) {
                 return
             }
             val isHomeGesture =
-                intent.hasCategory(Intent.CATEGORY_HOME) || intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+                (intent.action == Intent.ACTION_MAIN && (
+                    intent.categories.isNullOrEmpty() ||
+                        intent.hasCategory(Intent.CATEGORY_HOME) ||
+                        intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+                    )) ||
+                    intent.hasCategory(Intent.CATEGORY_HOME)
             if (isHomeGesture) {
                 settingsPageState = null
                 drawerOpenState = false
@@ -479,8 +495,11 @@ class MainActivity : FragmentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         try {
-            if (hasFocus && isLockedState && settingsState.lockScreenEnabled) {
-                mainHandler.postDelayed({ triggerFingerprintIfReady() }, 120L)
+            if (hasFocus) {
+                syncSystemKeyguardState()
+                if (isLockedState && settingsState.lockScreenEnabled) {
+                    mainHandler.postDelayed({ triggerFingerprintIfReady() }, 120L)
+                }
             }
         } catch (_: Throwable) {
         }
@@ -488,6 +507,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        syncSystemKeyguardState()
         val prevLocation = locationPermissionGranted
         try {
             refreshPermissionStates()
@@ -620,18 +640,114 @@ class MainActivity : FragmentActivity() {
         return false
     }
 
+    private fun isSystemKeyguardLocked(): Boolean {
+        return try {
+            val km = getSystemService(KeyguardManager::class.java)
+            km?.isKeyguardLocked == true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun isSystemKeyguardSecureAndLocked(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val km = getSystemService(KeyguardManager::class.java)
+                km != null && km.isKeyguardLocked && km.isKeyguardSecure
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun syncSystemKeyguardState() {
+        try {
+            val km = getSystemService(KeyguardManager::class.java)
+            val lockedNow = km?.isKeyguardLocked == true
+            if (lockedNow) {
+                sawSystemKeyguardLocked = true
+            } else if (isLockedState && sawSystemKeyguardLocked) {
+                sawSystemKeyguardLocked = false
+                unlockScreen()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun authenticateAndUnlock(onUnlocked: () -> Unit) {
+        syncSystemKeyguardState()
+        if (!isLockedState) {
+            onUnlocked()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val km = getSystemService(KeyguardManager::class.java)
+                if (km != null && km.isKeyguardLocked && km.isKeyguardSecure) {
+                    if (dismissKeyguardInFlight) return
+                    dismissKeyguardInFlight = true
+                    km.requestDismissKeyguard(
+                        this,
+                        object : KeyguardManager.KeyguardDismissCallback() {
+                            override fun onDismissSucceeded() {
+                                runOnUiThread {
+                                    dismissKeyguardInFlight = false
+                                    sawSystemKeyguardLocked = false
+                                    unlockScreen()
+                                    onUnlocked()
+                                }
+                            }
+
+                            override fun onDismissCancelled() {
+                                runOnUiThread {
+                                    dismissKeyguardInFlight = false
+                                    suppressAutoBiometricOnce = true
+                                    lockErrorHint = null
+                                }
+                            }
+
+                            override fun onDismissError() {
+                                runOnUiThread {
+                                    dismissKeyguardInFlight = false
+                                    lockErrorHint = "Toca el sensor lateral o desbloquea el sistema"
+                                }
+                            }
+                        }
+                    )
+                    return
+                }
+            } catch (_: Throwable) {
+                dismissKeyguardInFlight = false
+            }
+        }
+        if (settingsState.fingerprintUnlock && biometricAvailable) {
+            suppressAutoBiometricOnce = false
+            promptFingerprintUnlock {
+                unlockScreen()
+                onUnlocked()
+            }
+        } else {
+            unlockScreen()
+            onUnlocked()
+        }
+    }
+
     private fun triggerFingerprintIfReady() {
         try {
+            syncSystemKeyguardState()
+            if (!isLockedState || !settingsState.lockScreenEnabled) return
+            if (isSystemKeyguardSecureAndLocked()) return
             val pm = getSystemService(PowerManager::class.java)
             val interactive = pm?.isInteractive ?: true
             if (
                 interactive &&
                 hasWindowFocus() &&
-                isLockedState &&
-                settingsState.lockScreenEnabled &&
                 settingsState.fingerprintUnlock &&
                 biometricAvailable &&
                 !biometricPromptInFlight &&
+                !dismissKeyguardInFlight &&
                 !suppressAutoBiometricOnce
             ) {
                 promptFingerprintUnlock { unlockScreen() }
@@ -769,7 +885,9 @@ class MainActivity : FragmentActivity() {
 
     private fun unlockScreen() {
         biometricPromptInFlight = false
+        dismissKeyguardInFlight = false
         suppressAutoBiometricOnce = false
+        sawSystemKeyguardLocked = false
         try {
             activeBiometricPrompt?.cancelAuthentication()
         } catch (_: Throwable) {
