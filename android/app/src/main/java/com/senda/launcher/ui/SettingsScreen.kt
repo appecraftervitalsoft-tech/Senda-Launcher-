@@ -819,7 +819,7 @@ fun SettingsScreen(
                         onClick = onTestLock
                     )
                     Text(
-                        text = "Nota Android/Motorola: si tienes Patrón o PIN en el sistema, Android no permite que ninguna app externa lo desbloquee solo con huella (pedirá patrón tras verificar). Para usar huella directa del sistema sin doble bloqueo, desactiva 'Pantalla de bloqueo de Senda'; o pon el bloqueo de Android en 'Deslizar' para usar solo la pantalla de Senda.",
+                        text = "Nota Android/Motorola: con pantalla apagada Senda deja activo el sensor lateral del sistema para desbloquear en 1 toque (verifica en Ajustes → Seguridad → Huella → 'Tocar para desbloquear'). Al encender la pantalla con botón, Senda ofrece Huella o Patrón; por regla de Android, si el patrón del sistema ya se activó, Android también validará el desbloqueo del sistema.",
                         color = mutedColor,
                         fontSize = 11.sp,
                         lineHeight = 15.sp,

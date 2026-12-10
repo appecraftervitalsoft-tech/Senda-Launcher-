@@ -2414,7 +2414,7 @@ fun SettingsScreen(
                         onClick = onTestLock
                     )
                     Text(
-                        text = "Nota Android/Motorola: si tienes Patrón o PIN en el sistema, Android no permite que ninguna app externa lo desbloquee solo con huella (pedirá patrón tras verificar). Para usar huella directa del sistema sin doble bloqueo, desactiva 'Pantalla de bloqueo de \${safeTitleKt}'; o pon el bloqueo de Android en 'Deslizar' para usar solo la pantalla de \${safeTitleKt}.",
+                        text = "Nota Android/Motorola: con pantalla apagada \${safeTitleKt} deja activo el sensor lateral del sistema para desbloquear en 1 toque (verifica en Ajustes → Seguridad → Huella → 'Tocar para desbloquear'). Al encender la pantalla con botón, \${safeTitleKt} ofrece Huella o Patrón; por regla de Android, si el patrón del sistema ya se activó, Android también validará el desbloqueo del sistema.",
                         color = mutedColor,
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
@@ -5845,6 +5845,32 @@ class MainActivity : FragmentActivity() {
     private var pendingPostUnlockAction: (() -> Unit)? = null
     private var autoFingerprintRetries = 0
     private val autoFingerprintRunnable = Runnable { triggerFingerprintIfReady() }
+    private val showLockOnScreenOnRunnable = Runnable {
+        if (!isLockedState || !settingsState.lockScreenEnabled) return@Runnable
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm?.isInteractive == false) return@Runnable
+        if (sawSystemKeyguardLocked && !isSystemKeyguardLocked()) {
+            sawSystemKeyguardLocked = false
+            unlockScreen()
+            return@Runnable
+        }
+        configureShowWhenLocked(true)
+        if (!isResumedState || !hasWindowFocus()) {
+            try {
+                val showLock = Intent(this@MainActivity, MainActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                            Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    )
+                }
+                startActivity(showLock)
+            } catch (_: Throwable) {
+            }
+        }
+        scheduleFingerprintAutoStart(140L, resetRetries = true)
+    }
 
     private var appsState by mutableStateOf<List<InstalledApp>>(emptyList())
     private var settingsState by mutableStateOf(LauncherSettings())
@@ -5887,6 +5913,7 @@ class MainActivity : FragmentActivity() {
                         suppressAutoBiometricOnce = false
                         autoFingerprintRetries = 0
                         mainHandler.removeCallbacks(autoFingerprintRunnable)
+                        mainHandler.removeCallbacks(showLockOnScreenOnRunnable)
                         biometricGeneration++
                         biometricPromptInFlight = false
                         dismissKeyguardInFlight = false
@@ -5896,19 +5923,8 @@ class MainActivity : FragmentActivity() {
                         if (settingsState.lockScreenEnabled) {
                             isLockedState = true
                             sawSystemKeyguardLocked = isSystemKeyguardLocked()
-                            configureShowWhenLocked(true)
-                            try {
-                                val showLock = Intent(this@MainActivity, MainActivity::class.java).apply {
-                                    addFlags(
-                                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                                            Intent.FLAG_ACTIVITY_NO_ANIMATION
-                                    )
-                                }
-                                startActivity(showLock)
-                            } catch (_: Throwable) {
-                            }
+                            // Mantener el Keyguard del sistema sin ocluir con pantalla apagada para que el sensor lateral desbloquee al tocarlo
+                            configureShowWhenLocked(false)
                             mainHandler.postDelayed({
                                 if (isLockedState && isSystemKeyguardLocked()) {
                                     sawSystemKeyguardLocked = true
@@ -5919,31 +5935,22 @@ class MainActivity : FragmentActivity() {
                     Intent.ACTION_SCREEN_ON -> {
                         clockTickMillis = System.currentTimeMillis()
                         suppressAutoBiometricOnce = false
-                        syncSystemKeyguardState()
+                        val kmLockedNow = isSystemKeyguardLocked()
+                        if (kmLockedNow) {
+                            sawSystemKeyguardLocked = true
+                        } else if (isLockedState && sawSystemKeyguardLocked) {
+                            sawSystemKeyguardLocked = false
+                            unlockScreen()
+                            return
+                        }
                         if (settingsState.lockScreenEnabled && isLockedState) {
-                            if (isSystemKeyguardLocked()) {
-                                sawSystemKeyguardLocked = true
-                            }
-                            configureShowWhenLocked(true)
-                            if (!isResumedState || !hasWindowFocus()) {
-                                try {
-                                    val showLock = Intent(this@MainActivity, MainActivity::class.java).apply {
-                                        addFlags(
-                                            Intent.FLAG_ACTIVITY_NEW_TASK or
-                                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                                                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                                                Intent.FLAG_ACTIVITY_NO_ANIMATION
-                                        )
-                                    }
-                                    startActivity(showLock)
-                                } catch (_: Throwable) {
-                                }
-                            }
-                            scheduleFingerprintAutoStart(140L, resetRetries = true)
+                            mainHandler.removeCallbacks(showLockOnScreenOnRunnable)
+                            mainHandler.postDelayed(showLockOnScreenOnRunnable, 90L)
                         }
                     }
                     Intent.ACTION_USER_PRESENT -> {
                         clockTickMillis = System.currentTimeMillis()
+                        mainHandler.removeCallbacks(showLockOnScreenOnRunnable)
                         sawSystemKeyguardLocked = false
                         if (isLockedState) {
                             unlockScreen()
@@ -6385,7 +6392,12 @@ class MainActivity : FragmentActivity() {
             locationPermissionHint = null
             weatherRefreshKey++
         }
-        if (isLockedState && settingsState.lockScreenEnabled) {
+        val isScreenInteractive = try {
+            getSystemService(PowerManager::class.java)?.isInteractive != false
+        } catch (_: Throwable) {
+            true
+        }
+        if (isLockedState && settingsState.lockScreenEnabled && isScreenInteractive) {
             try {
                 configureShowWhenLocked(true)
             } catch (_: Throwable) {
@@ -6619,13 +6631,17 @@ class MainActivity : FragmentActivity() {
             return
         }
         pendingPostUnlockAction = onUnlocked
-        if (isSystemKeyguardSecureAndLocked()) {
-            finishUnlockTransition()
-        } else if (settingsState.fingerprintUnlock && biometricAvailable) {
+        val useCredentialSheet = canUseBiometricOrCredential()
+        if (settingsState.fingerprintUnlock && (biometricAvailable || useCredentialSheet)) {
             suppressAutoBiometricOnce = false
             promptFingerprintUnlock(
-                subtitleOverride = promptReason,
-                forceRestart = biometricPromptInFlight && promptReason != null
+                subtitleOverride = promptReason ?: if (useCredentialSheet) {
+                    "Usa tu huella o patrón para desbloquear"
+                } else {
+                    null
+                },
+                forceRestart = biometricPromptInFlight,
+                allowDeviceCredential = useCredentialSheet
             ) {
                 finishUnlockTransition()
             }
@@ -6649,16 +6665,13 @@ class MainActivity : FragmentActivity() {
         try {
             syncSystemKeyguardState()
             if (!isLockedState || !settingsState.lockScreenEnabled) return
-            if (isSystemKeyguardSecureAndLocked()) {
-                lockErrorHint = "Bloqueo nativo activo · toca Desbloquear para ingresar patrón"
-                return
-            }
             val pm = getSystemService(PowerManager::class.java)
             val interactive = pm?.isInteractive ?: true
+            val useCredentialSheet = canUseBiometricOrCredential()
             if (
                 !interactive ||
                 !settingsState.fingerprintUnlock ||
-                !biometricAvailable ||
+                (!biometricAvailable && !useCredentialSheet) ||
                 biometricPromptInFlight ||
                 dismissKeyguardInFlight ||
                 suppressAutoBiometricOnce
@@ -6672,7 +6685,12 @@ class MainActivity : FragmentActivity() {
                 }
                 return
             }
-            promptFingerprintUnlock { finishUnlockTransition() }
+            promptFingerprintUnlock(
+                subtitleOverride = if (useCredentialSheet) "Usa tu huella o patrón para desbloquear" else null,
+                allowDeviceCredential = useCredentialSheet
+            ) {
+                finishUnlockTransition()
+            }
         } catch (_: Throwable) {
         }
     }
@@ -6751,9 +6769,26 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private fun canUseBiometricOrCredential(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val manager = BiometricManager.from(this)
+                manager.canAuthenticate(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                ) == BiometricManager.BIOMETRIC_SUCCESS
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun promptFingerprintUnlock(
         subtitleOverride: String? = null,
         forceRestart: Boolean = false,
+        allowDeviceCredential: Boolean = false,
         onUnlocked: () -> Unit
     ) {
         if (biometricPromptInFlight) {
@@ -6789,7 +6824,11 @@ class MainActivity : FragmentActivity() {
                         if (currentGen != biometricGeneration) return
                         biometricPromptInFlight = false
                         activeBiometricPrompt = null
-                        if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
+                        if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON && isSystemKeyguardSecureAndLocked()) {
+                            suppressAutoBiometricOnce = true
+                            lockErrorHint = null
+                            finishUnlockTransition()
+                        } else if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
                             errorCode == BiometricPrompt.ERROR_USER_CANCELED
                         ) {
                             pendingPostUnlockAction = null
@@ -6821,17 +6860,33 @@ class MainActivity : FragmentActivity() {
                 }
             )
             activeBiometricPrompt = prompt
-            val info = BiometricPrompt.PromptInfo.Builder()
-                .setTitle("${safeTitleKt}")
-                .setSubtitle(subtitleOverride ?: "Toca el sensor lateral o lector de huella")
-                .setAllowedAuthenticators(
-                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                        BiometricManager.Authenticators.BIOMETRIC_WEAK
+            val useCredentialApi = allowDeviceCredential && canUseBiometricOrCredential()
+            val infoBuilder = BiometricPrompt.PromptInfo.Builder()
+                .setTitle("\${safeTitleKt}")
+                .setSubtitle(
+                    subtitleOverride ?: if (useCredentialApi) {
+                        "Usa tu huella o patrón para desbloquear"
+                    } else {
+                        "Toca el sensor lateral o lector de huella"
+                    }
                 )
                 .setConfirmationRequired(false)
-                .setNegativeButtonText("Cancelar")
-                .build()
-            prompt.authenticate(info)
+            if (useCredentialApi && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                infoBuilder.setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
+            } else {
+                infoBuilder
+                    .setAllowedAuthenticators(
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                            BiometricManager.Authenticators.BIOMETRIC_WEAK
+                    )
+                    .setNegativeButtonText(
+                        if (isSystemKeyguardSecureAndLocked()) "Usar patrón" else "Cancelar"
+                    )
+            }
+            prompt.authenticate(infoBuilder.build())
         } catch (_: Throwable) {
             if (currentGen == biometricGeneration) {
                 biometricPromptInFlight = false
