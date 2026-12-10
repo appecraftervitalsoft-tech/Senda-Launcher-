@@ -836,7 +836,14 @@ fun LockScreen(
                     color = mutedColor,
                     fontSize = 12.sp,
                     fontFamily = fontFamily,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    modifier = if (fingerprintEnabled) {
+                        Modifier
+                            .clickable(onClick = onFingerprintUnlock)
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    } else {
+                        Modifier
+                    }
                 )
 
                 Row(

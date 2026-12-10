@@ -1261,7 +1261,18 @@ export function PhoneSimulator({
                                 <div className="flex items-center gap-1.5">
                                   <button
                                     type="button"
-                                    onClick={() => setLockNoticeToast(`Desbloqueá para abrir ${n.appName}`)}
+                                    onClick={() => {
+                                      setExpandedLockNotifId(null);
+                                      setReplyingLockNotifId(null);
+                                      setLockReplyDraft('');
+                                      const targetApp = apps.find(
+                                        (a) => a.name.toLowerCase() === n.appName.toLowerCase()
+                                      );
+                                      onToggleLock();
+                                      if (targetApp) {
+                                        handleOpenApp(targetApp);
+                                      }
+                                    }}
                                     className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium ${themeClasses.surface} ${themeClasses.hoverRow}`}
                                   >
                                     Abrir
