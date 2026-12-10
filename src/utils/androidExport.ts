@@ -2556,6 +2556,7 @@ import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -2569,6 +2570,7 @@ fun LauncherScreen(
     notificationPermissionGranted: Boolean,
     isDrawerOpen: Boolean,
     homeResetSignal: Int,
+    clockTickMillis: Long = 0L,
     loadIcon: (String) -> ImageBitmap?,
     onDrawerOpenChange: (Boolean) -> Unit,
     onOpenSettings: (String) -> Unit,
@@ -2657,7 +2659,19 @@ fun LauncherScreen(
 
     val timeFormat = remember { SimpleDateFormat("${config.clock24h ? 'HH:mm' : 'hh:mm a'}", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("EEEE, d MMMM", Locale("es")) }
-    val now = remember { Date() }
+    var currentTimeMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(clockTickMillis) {
+        currentTimeMillis = System.currentTimeMillis()
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val nowMs = System.currentTimeMillis()
+            currentTimeMillis = nowMs
+            val msToNextMinute = 60_000L - (nowMs % 60_000L) + 50L
+            delay(msToNextMinute.coerceIn(500L, 60_100L))
+        }
+    }
+    val now = Date(currentTimeMillis)
 
     val homeNestedScroll = remember(isDrawerOpen, longSwipeOpenThresholdPx) {
         object : NestedScrollConnection {
@@ -3058,7 +3072,7 @@ fun LauncherScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val effectiveHomeSp = if (clockSp > 62) 62 else clockSp
+                        val effectiveHomeSp = if (clockSp > 56) 56 else clockSp
                         Text(
                             text = timeText,
                             color = fgColor,
@@ -3075,19 +3089,19 @@ fun LauncherScreen(
                                 .clickable(onClick = onWeatherClick)
                                 .padding(start = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             WeatherStatusIcon(
                                 condition = weather?.condition ?: "",
-                                tint = fgColor.copy(alpha = 0.9f),
-                                size = 40.dp
+                                tint = fgColor.copy(alpha = 0.92f),
+                                size = 64.dp
                             )
                             Column(horizontalAlignment = Alignment.Start) {
                                 Text(
                                     text = if (tempValue != null) "\$tempValue\$tempUnit" else "Clima",
                                     color = fgColor,
-                                    fontSize = 22.sp,
-                                    lineHeight = 24.sp,
+                                    fontSize = 28.sp,
+                                    lineHeight = 30.sp,
                                     fontFamily = fontFamily,
                                     fontWeight = FontWeight.Light,
                                     maxLines = 1,
@@ -3096,7 +3110,7 @@ fun LauncherScreen(
                                 Text(
                                     text = weather?.condition ?: "Toca para ver",
                                     color = mutedColor,
-                                    fontSize = 12.sp,
+                                    fontSize = 13.sp,
                                     fontFamily = fontFamily,
                                     maxLines = 1,
                                     softWrap = false
@@ -4699,8 +4713,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -4731,6 +4747,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 @Composable
 fun LockScreen(
@@ -4744,6 +4761,7 @@ fun LockScreen(
     notificationPermissionGranted: Boolean,
     fingerprintEnabled: Boolean,
     fingerprintHint: String?,
+    clockTickMillis: Long = 0L,
     onOpenNotification: (AppNotificationItem) -> Unit,
     onRequestNotificationAccess: () -> Unit,
     onFingerprintUnlock: () -> Unit,
@@ -4766,7 +4784,19 @@ fun LockScreen(
 
     val timeFormat = remember { SimpleDateFormat("${config.clock24h ? 'HH:mm' : 'hh:mm a'}", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("EEEE, d MMMM", Locale("es")) }
-    val now = remember { Date() }
+    var currentTimeMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(clockTickMillis) {
+        currentTimeMillis = System.currentTimeMillis()
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val nowMs = System.currentTimeMillis()
+            currentTimeMillis = nowMs
+            val msToNextMinute = 60_000L - (nowMs % 60_000L) + 50L
+            delay(msToNextMinute.coerceIn(500L, 60_100L))
+        }
+    }
+    val now = Date(currentTimeMillis)
     var showAllNotifications by remember { mutableStateOf(false) }
     var swipeUpAccumulator by remember { mutableFloatStateOf(0f) }
     val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
@@ -4826,7 +4856,7 @@ fun LockScreen(
                             WeatherStatusIcon(
                                 condition = weather.condition,
                                 tint = fgColor.copy(alpha = 0.82f),
-                                size = 15.dp
+                                size = 16.dp
                             )
                             Text(
                                 text = "\$tempValue°",
@@ -5138,7 +5168,7 @@ fun LockScreen(
             ) {
                 val hintText = when {
                     !fingerprintHint.isNullOrBlank() -> fingerprintHint
-                    fingerprintEnabled -> "Toca el sensor lateral o pulsa Huella"
+                    fingerprintEnabled -> "Pon el dedo en el sensor o pulsa Huella"
                     else -> "Desliza hacia arriba o pulsa Desbloquear"
                 }
                 Text(
@@ -5358,6 +5388,7 @@ class MainActivity : FragmentActivity() {
     private var lockErrorHint by mutableStateOf<String?>(null)
     private var locationPermissionHint by mutableStateOf<String?>(null)
     private var webShortcutsState by mutableStateOf<List<SavedWebShortcut>>(emptyList())
+    private var clockTickMillis by mutableLongStateOf(System.currentTimeMillis())
 
     companion object {
         private const val REQUEST_CODE_LOCATION = 401
@@ -5376,6 +5407,7 @@ class MainActivity : FragmentActivity() {
             try {
                 when (intent?.action) {
                     Intent.ACTION_SCREEN_OFF -> {
+                        clockTickMillis = System.currentTimeMillis()
                         suppressAutoBiometricOnce = false
                         biometricPromptInFlight = false
                         dismissKeyguardInFlight = false
@@ -5385,6 +5417,17 @@ class MainActivity : FragmentActivity() {
                             isLockedState = true
                             sawSystemKeyguardLocked = isSystemKeyguardLocked()
                             configureShowWhenLocked(true)
+                            try {
+                                val showLock = Intent(this@MainActivity, MainActivity::class.java).apply {
+                                    addFlags(
+                                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                            Intent.FLAG_ACTIVITY_NO_ANIMATION
+                                    )
+                                }
+                                startActivity(showLock)
+                            } catch (_: Throwable) {
+                            }
                             mainHandler.postDelayed({
                                 if (isLockedState && isSystemKeyguardLocked()) {
                                     sawSystemKeyguardLocked = true
@@ -5393,6 +5436,7 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     Intent.ACTION_SCREEN_ON -> {
+                        clockTickMillis = System.currentTimeMillis()
                         suppressAutoBiometricOnce = false
                         syncSystemKeyguardState()
                         if (settingsState.lockScreenEnabled && isLockedState) {
@@ -5400,21 +5444,33 @@ class MainActivity : FragmentActivity() {
                                 sawSystemKeyguardLocked = true
                             }
                             configureShowWhenLocked(true)
-                            try {
-                                val showLock = Intent(this@MainActivity, MainActivity::class.java).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            if (!hasWindowFocus()) {
+                                try {
+                                    val showLock = Intent(this@MainActivity, MainActivity::class.java).apply {
+                                        addFlags(
+                                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                                Intent.FLAG_ACTIVITY_NO_ANIMATION
+                                        )
+                                    }
+                                    startActivity(showLock)
+                                } catch (_: Throwable) {
                                 }
-                                startActivity(showLock)
-                            } catch (_: Throwable) {
                             }
-                            mainHandler.postDelayed({ triggerFingerprintIfReady() }, 180L)
+                            mainHandler.postDelayed({ triggerFingerprintIfReady() }, 140L)
                         }
                     }
                     Intent.ACTION_USER_PRESENT -> {
+                        clockTickMillis = System.currentTimeMillis()
                         sawSystemKeyguardLocked = false
                         if (isLockedState) {
                             unlockScreen()
                         }
+                    }
+                    Intent.ACTION_TIME_TICK,
+                    Intent.ACTION_TIME_CHANGED,
+                    Intent.ACTION_TIMEZONE_CHANGED -> {
+                        clockTickMillis = System.currentTimeMillis()
                     }
                     else -> {
                         reloadAppsList()
@@ -5425,14 +5481,15 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("is_locked", isLockedState)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
             enableEdgeToEdge()
-        } catch (_: Throwable) {
-        }
-        try {
-            configureShowWhenLocked(false)
         } catch (_: Throwable) {
         }
 
@@ -5446,6 +5503,12 @@ class MainActivity : FragmentActivity() {
             recentPackagesState = prefs.loadRecentPackages()
             weatherState = prefs.loadCachedWeather()
             webShortcutsState = prefs.loadWebShortcuts()
+        } catch (_: Throwable) {
+        }
+        val restoredLocked = savedInstanceState?.getBoolean("is_locked") == true && settingsState.lockScreenEnabled
+        isLockedState = restoredLocked
+        try {
+            configureShowWhenLocked(restoredLocked)
         } catch (_: Throwable) {
         }
         try {
@@ -5495,6 +5558,9 @@ class MainActivity : FragmentActivity() {
                     addAction(Intent.ACTION_SCREEN_OFF)
                     addAction(Intent.ACTION_SCREEN_ON)
                     addAction(Intent.ACTION_USER_PRESENT)
+                    addAction(Intent.ACTION_TIME_TICK)
+                    addAction(Intent.ACTION_TIME_CHANGED)
+                    addAction(Intent.ACTION_TIMEZONE_CHANGED)
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     registerReceiver(systemReceiver, pkgFilter, Context.RECEIVER_EXPORTED)
@@ -5571,6 +5637,7 @@ class MainActivity : FragmentActivity() {
                     notificationPermissionGranted = notificationAccessGranted,
                     fingerprintEnabled = settingsState.fingerprintUnlock && biometricAvailable,
                     fingerprintHint = lockErrorHint,
+                    clockTickMillis = clockTickMillis,
                     onOpenNotification = { item ->
                         authenticateAndUnlock {
                             openNotificationItem(item)
@@ -5704,6 +5771,7 @@ class MainActivity : FragmentActivity() {
                     notificationPermissionGranted = notificationAccessGranted,
                     isDrawerOpen = drawerOpenState,
                     homeResetSignal = homeResetSignal,
+                    clockTickMillis = clockTickMillis,
                     loadIcon = { pkg -> repository.getAppIcon(pkg) },
                     onDrawerOpenChange = { drawerOpenState = it },
                     onOpenSettings = { page ->
@@ -5718,8 +5786,12 @@ class MainActivity : FragmentActivity() {
                         prefs.saveSettings(next)
                     },
                     onUpdateSettings = { next ->
+                        val focusChanged = next.focusMode != settingsState.focusMode
                         settingsState = next
                         prefs.saveSettings(next)
+                        if (focusChanged) {
+                            reloadAppsList()
+                        }
                     },
                     onWeatherClick = { openSelectedWeatherApp() },
                     onOpenNotification = { item -> openNotificationItem(item) },
@@ -5752,6 +5824,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         try {
+            clockTickMillis = System.currentTimeMillis()
             setIntent(intent)
             syncSystemKeyguardState()
             if (handleIncomingShortcutIntent(intent)) {
@@ -5769,6 +5842,10 @@ class MainActivity : FragmentActivity() {
                 drawerOpenState = false
                 homeResetSignal++
             }
+            if (isLockedState && settingsState.lockScreenEnabled) {
+                configureShowWhenLocked(true)
+                mainHandler.postDelayed({ triggerFingerprintIfReady() }, 120L)
+            }
         } catch (_: Throwable) {
         }
     }
@@ -5777,9 +5854,10 @@ class MainActivity : FragmentActivity() {
         super.onWindowFocusChanged(hasFocus)
         try {
             if (hasFocus) {
+                clockTickMillis = System.currentTimeMillis()
                 syncSystemKeyguardState()
                 if (isLockedState && settingsState.lockScreenEnabled) {
-                    mainHandler.postDelayed({ triggerFingerprintIfReady() }, 120L)
+                    mainHandler.postDelayed({ triggerFingerprintIfReady() }, 100L)
                 }
             }
         } catch (_: Throwable) {
@@ -5788,6 +5866,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        clockTickMillis = System.currentTimeMillis()
         syncSystemKeyguardState()
         val prevLocation = locationPermissionGranted
         try {
@@ -5807,6 +5886,13 @@ class MainActivity : FragmentActivity() {
         if (!prevLocation && locationPermissionGranted) {
             locationPermissionHint = null
             weatherRefreshKey++
+        }
+        if (isLockedState && settingsState.lockScreenEnabled) {
+            try {
+                configureShowWhenLocked(true)
+            } catch (_: Throwable) {
+            }
+            mainHandler.postDelayed({ triggerFingerprintIfReady() }, 150L)
         }
     }
 
@@ -5957,13 +6043,8 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun authenticateAndUnlock(onUnlocked: () -> Unit) {
-        syncSystemKeyguardState()
-        if (!isLockedState) {
-            onUnlocked()
-            return
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    private fun finishUnlockTransition(onUnlocked: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isSystemKeyguardSecureAndLocked()) {
             try {
                 val km = getSystemService(KeyguardManager::class.java)
                 if (km != null && km.isKeyguardLocked && km.isKeyguardSecure) {
@@ -5992,7 +6073,7 @@ class MainActivity : FragmentActivity() {
                             override fun onDismissError() {
                                 runOnUiThread {
                                     dismissKeyguardInFlight = false
-                                    lockErrorHint = "Toca el sensor lateral o desbloquea el sistema"
+                                    lockErrorHint = "Desbloquea el sistema o desactiva el bloqueo nativo en Ajustes"
                                 }
                             }
                         }
@@ -6003,15 +6084,23 @@ class MainActivity : FragmentActivity() {
                 dismissKeyguardInFlight = false
             }
         }
+        unlockScreen()
+        onUnlocked()
+    }
+
+    private fun authenticateAndUnlock(onUnlocked: () -> Unit) {
+        syncSystemKeyguardState()
+        if (!isLockedState) {
+            onUnlocked()
+            return
+        }
         if (settingsState.fingerprintUnlock && biometricAvailable) {
             suppressAutoBiometricOnce = false
             promptFingerprintUnlock {
-                unlockScreen()
-                onUnlocked()
+                finishUnlockTransition(onUnlocked)
             }
         } else {
-            unlockScreen()
-            onUnlocked()
+            finishUnlockTransition(onUnlocked)
         }
     }
 
@@ -6019,7 +6108,6 @@ class MainActivity : FragmentActivity() {
         try {
             syncSystemKeyguardState()
             if (!isLockedState || !settingsState.lockScreenEnabled) return
-            if (isSystemKeyguardSecureAndLocked()) return
             val pm = getSystemService(PowerManager::class.java)
             val interactive = pm?.isInteractive ?: true
             if (
@@ -6031,7 +6119,7 @@ class MainActivity : FragmentActivity() {
                 !dismissKeyguardInFlight &&
                 !suppressAutoBiometricOnce
             ) {
-                promptFingerprintUnlock { unlockScreen() }
+                promptFingerprintUnlock { finishUnlockTransition {} }
             }
         } catch (_: Throwable) {
         }
@@ -6134,6 +6222,8 @@ class MainActivity : FragmentActivity() {
                         ) {
                             suppressAutoBiometricOnce = true
                             lockErrorHint = null
+                        } else if (errorCode == BiometricPrompt.ERROR_TIMEOUT) {
+                            lockErrorHint = "Sensor en espera · pulsa Huella para reintentar"
                         } else if (errorCode != BiometricPrompt.ERROR_CANCELED) {
                             lockErrorHint = errString.toString()
                         }

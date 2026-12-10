@@ -1977,10 +1977,10 @@ export function PhoneSimulator({
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center justify-between gap-2.5">
                     <div
                       className={`${
-                        (config.clockScale ?? 'medium') === 'xlarge' ? 'text-[52px]' : clockMetrics.home
+                        (config.clockScale ?? 'medium') === 'xlarge' ? 'text-[46px]' : clockMetrics.home
                       } leading-none font-light tracking-tight tabular-nums shrink-0`}
                     >
                       {timeString}
@@ -1993,13 +1993,13 @@ export function PhoneSimulator({
                     >
                       <WeatherConditionIcon
                         condition={weather.condition}
-                        className="w-9 h-9 shrink-0 opacity-90"
+                        className="w-14 h-14 shrink-0 opacity-95"
                       />
                       <div className="min-w-0 leading-tight">
-                        <div className="text-[20px] font-light tabular-nums leading-none">
+                        <div className="text-[26px] font-light tabular-nums leading-none">
                           {formatTemp(weather.tempC)}°{config.weatherUnit}
                         </div>
-                        <div className={`mt-1 text-[11px] leading-tight whitespace-nowrap ${themeClasses.muted}`}>
+                        <div className={`mt-1 text-xs leading-tight whitespace-nowrap ${themeClasses.muted}`}>
                           {weather.condition}
                         </div>
                       </div>

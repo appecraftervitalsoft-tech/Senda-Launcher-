@@ -12,8 +12,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,6 +46,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 @Composable
 fun LockScreen(
@@ -57,6 +60,7 @@ fun LockScreen(
     notificationPermissionGranted: Boolean,
     fingerprintEnabled: Boolean,
     fingerprintHint: String?,
+    clockTickMillis: Long = 0L,
     onOpenNotification: (AppNotificationItem) -> Unit,
     onRequestNotificationAccess: () -> Unit,
     onFingerprintUnlock: () -> Unit,
@@ -75,7 +79,19 @@ fun LockScreen(
 
     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("EEEE, d MMMM", Locale("es")) }
-    val now = remember { Date() }
+    var currentTimeMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(clockTickMillis) {
+        currentTimeMillis = System.currentTimeMillis()
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val nowMs = System.currentTimeMillis()
+            currentTimeMillis = nowMs
+            val msToNextMinute = 60_000L - (nowMs % 60_000L) + 50L
+            delay(msToNextMinute.coerceIn(500L, 60_100L))
+        }
+    }
+    val now = Date(currentTimeMillis)
     var showAllNotifications by remember { mutableStateOf(false) }
     var swipeUpAccumulator by remember { mutableFloatStateOf(0f) }
     val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
@@ -447,7 +463,7 @@ fun LockScreen(
             ) {
                 val hintText = when {
                     !fingerprintHint.isNullOrBlank() -> fingerprintHint
-                    fingerprintEnabled -> "Toca el sensor lateral o pulsa Huella"
+                    fingerprintEnabled -> "Pon el dedo en el sensor o pulsa Huella"
                     else -> "Desliza hacia arriba o pulsa Desbloquear"
                 }
                 Text(

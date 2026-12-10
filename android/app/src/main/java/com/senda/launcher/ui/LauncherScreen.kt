@@ -71,6 +71,7 @@ import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -84,6 +85,7 @@ fun LauncherScreen(
     notificationPermissionGranted: Boolean,
     isDrawerOpen: Boolean,
     homeResetSignal: Int,
+    clockTickMillis: Long = 0L,
     loadIcon: (String) -> ImageBitmap?,
     onDrawerOpenChange: (Boolean) -> Unit,
     onOpenSettings: (String) -> Unit,
@@ -172,7 +174,19 @@ fun LauncherScreen(
 
     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("EEEE, d MMMM", Locale("es")) }
-    val now = remember { Date() }
+    var currentTimeMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(clockTickMillis) {
+        currentTimeMillis = System.currentTimeMillis()
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val nowMs = System.currentTimeMillis()
+            currentTimeMillis = nowMs
+            val msToNextMinute = 60_000L - (nowMs % 60_000L) + 50L
+            delay(msToNextMinute.coerceIn(500L, 60_100L))
+        }
+    }
+    val now = Date(currentTimeMillis)
 
     val homeNestedScroll = remember(isDrawerOpen, longSwipeOpenThresholdPx) {
         object : NestedScrollConnection {
@@ -588,7 +602,7 @@ fun LauncherScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val effectiveHomeSp = if (clockSp > 62) 62 else clockSp
+                        val effectiveHomeSp = if (clockSp > 56) 56 else clockSp
                         Text(
                             text = timeText,
                             color = fgColor,
@@ -605,19 +619,19 @@ fun LauncherScreen(
                                 .clickable(onClick = onWeatherClick)
                                 .padding(start = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             WeatherStatusIcon(
                                 condition = weather?.condition ?: "",
-                                tint = fgColor.copy(alpha = 0.9f),
-                                size = 40.dp
+                                tint = fgColor.copy(alpha = 0.92f),
+                                size = 64.dp
                             )
                             Column(horizontalAlignment = Alignment.Start) {
                                 Text(
                                     text = if (tempValue != null) "$tempValue$tempUnit" else "Clima",
                                     color = fgColor,
-                                    fontSize = 22.sp,
-                                    lineHeight = 24.sp,
+                                    fontSize = 28.sp,
+                                    lineHeight = 30.sp,
                                     fontFamily = fontFamily,
                                     fontWeight = FontWeight.Light,
                                     maxLines = 1,
@@ -626,7 +640,7 @@ fun LauncherScreen(
                                 Text(
                                     text = weather?.condition ?: "Toca para ver",
                                     color = mutedColor,
-                                    fontSize = 12.sp,
+                                    fontSize = 13.sp,
                                     fontFamily = fontFamily,
                                     maxLines = 1,
                                     softWrap = false
