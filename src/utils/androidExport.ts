@@ -299,6 +299,7 @@ dependencies {
   const appInfoKt = `package ${pkgId}.model
 
 import android.app.PendingIntent
+import android.app.RemoteInput
 
 enum class AppCategory(val labelEs: String) {
     COMUNICACION("Comunicación"),
@@ -407,8 +408,12 @@ data class AppNotificationItem(
     val appLabel: String,
     val title: String,
     val text: String,
+    val bigText: String = "",
     val postTime: Long,
-    val contentIntent: PendingIntent?
+    val contentIntent: PendingIntent?,
+    val replyIntent: PendingIntent? = null,
+    val replyRemoteInput: RemoteInput? = null,
+    val replyActionLabel: String? = null
 )
 
 data class LauncherSettings(
@@ -521,10 +526,12 @@ object AutoCategorizer {
 
   const notificationStoreKt = `package ${pkgId}.service
 
+import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -569,6 +576,24 @@ object NotificationStore {
         }
         mainHandler.post {
             notifications = notifications.filterNot { it.key == key }
+        }
+    }
+
+    fun sendInlineReply(context: Context, item: AppNotificationItem, replyText: String): Boolean {
+        val trimmed = replyText.trim()
+        val remoteInput = item.replyRemoteInput ?: return false
+        val replyIntent = item.replyIntent ?: return false
+        if (trimmed.isEmpty()) return false
+        return try {
+            val fillInIntent = Intent()
+            val results = Bundle()
+            results.putCharSequence(remoteInput.resultKey, trimmed)
+            RemoteInput.addResultsToIntent(arrayOf(remoteInput), fillInIntent, results)
+            replyIntent.send(context, 0, fillInIntent)
+            mainHandler.postDelayed({ refreshFromListener() }, 450L)
+            true
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -649,6 +674,9 @@ object NotificationStore {
   const notificationListenerKt = `package ${pkgId}.service
 
 import android.app.Notification
+import android.app.PendingIntent
+import android.app.RemoteInput
+import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import ${pkgId}.data.LauncherPrefs
@@ -678,6 +706,7 @@ class SendaNotificationListener : NotificationListenerService() {
         refreshActive()
     }
 
+    @Suppress("DEPRECATION")
     fun refreshActive() {
         try {
             val active = activeNotifications ?: emptyArray()
@@ -698,6 +727,26 @@ class SendaNotificationListener : NotificationListenerService() {
                 val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
                 val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
                 val subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+                val bigTextExtra = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+                val textLines = extras?.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                    ?.mapNotNull { it?.toString()?.trim()?.takeIf { line -> line.isNotEmpty() } }
+                    ?.joinToString("\\n")
+                    .orEmpty()
+                val messagingLines = try {
+                    val rawMsgs = extras?.getParcelableArray(Notification.EXTRA_MESSAGES)
+                    rawMsgs?.mapNotNull { item ->
+                        val bundle = item as? Bundle ?: return@mapNotNull null
+                        val msgText = bundle.getCharSequence("text")?.toString()?.trim().orEmpty()
+                        if (msgText.isEmpty()) return@mapNotNull null
+                        val sender = bundle.getCharSequence("sender")?.toString()?.trim().orEmpty()
+                        if (sender.isNotEmpty() && sender != title) "\$sender: \$msgText" else msgText
+                    }?.takeLast(5)?.joinToString("\\n").orEmpty()
+                } catch (_: Throwable) {
+                    ""
+                }
+                val expandedText = listOf(messagingLines, bigTextExtra, textLines, text)
+                    .firstOrNull { it.isNotEmpty() }
+                    .orEmpty()
 
                 val isWeatherApp = (preferredWeatherPkg.isNotEmpty() && pkg == preferredWeatherPkg) ||
                     pkg.startsWith("de.wetteronline.wetterapp")
@@ -727,7 +776,23 @@ class SendaNotificationListener : NotificationListenerService() {
 
                 if (sbn.isOngoing) continue
                 if ((notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0) continue
-                if (title.isEmpty() && text.isEmpty()) continue
+                if (title.isEmpty() && text.isEmpty() && expandedText.isEmpty()) continue
+
+                var replyIntent: PendingIntent? = null
+                var replyRemoteInput: RemoteInput? = null
+                var replyLabel: String? = null
+                val actions = notif.actions.orEmpty()
+                for (action in actions) {
+                    val inputs = action?.remoteInputs ?: continue
+                    val freeForm = inputs.firstOrNull { it != null && it.allowFreeFormInput }
+                        ?: inputs.firstOrNull { it != null }
+                    if (freeForm != null && action.actionIntent != null) {
+                        replyIntent = action.actionIntent
+                        replyRemoteInput = freeForm
+                        replyLabel = action.title?.toString()?.trim()?.ifEmpty { "Responder" } ?: "Responder"
+                        break
+                    }
+                }
 
                 val appLabel = try {
                     val info = pm.getApplicationInfo(pkg, 0)
@@ -742,9 +807,13 @@ class SendaNotificationListener : NotificationListenerService() {
                         packageName = pkg,
                         appLabel = appLabel,
                         title = title.ifEmpty { appLabel },
-                        text = text,
+                        text = text.ifEmpty { expandedText },
+                        bigText = expandedText,
                         postTime = sbn.postTime,
-                        contentIntent = notif.contentIntent
+                        contentIntent = notif.contentIntent,
+                        replyIntent = replyIntent,
+                        replyRemoteInput = replyRemoteInput,
+                        replyActionLabel = replyLabel
                     )
                 )
             }
@@ -4710,7 +4779,9 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -4726,13 +4797,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -4763,6 +4837,9 @@ fun LockScreen(
     fingerprintHint: String?,
     clockTickMillis: Long = 0L,
     onOpenNotification: (AppNotificationItem) -> Unit,
+    onDismissNotification: (String) -> Unit = {},
+    onClearNotifications: () -> Unit = {},
+    onReplyNotification: (AppNotificationItem, String) -> Boolean = { _, _ -> false },
     onRequestNotificationAccess: () -> Unit,
     onFingerprintUnlock: () -> Unit,
     onUnlock: () -> Unit,
@@ -4777,9 +4854,11 @@ fun LockScreen(
     }
     val isEReader = theme == LauncherThemeMode.EREADER
     val fontFamily = if (isEReader) FontFamily.Serif else FontFamily.SansSerif
-    val clockFont = if (lockClockStyle == LockClockStyleMode.EDITORIAL || isEReader) FontFamily.Serif else FontFamily.SansSerif
     val isCompact = lockClockStyle == LockClockStyleMode.COMPACTO
     val isIphone = lockClockStyle == LockClockStyleMode.IPHONE
+    val isMinimal = lockClockStyle == LockClockStyleMode.MINIMAL
+    val isEditorial = lockClockStyle == LockClockStyleMode.EDITORIAL
+    val clockFont = if (isEditorial || isEReader) FontFamily.Serif else FontFamily.SansSerif
     val warmthTint = Color(0xFFD99B3A).copy(alpha = if (isEReader) ${warmthAlpha}f else 0f)
 
     val timeFormat = remember { SimpleDateFormat("${config.clock24h ? 'HH:mm' : 'hh:mm a'}", Locale.getDefault()) }
@@ -4798,10 +4877,18 @@ fun LockScreen(
     }
     val now = Date(currentTimeMillis)
     var showAllNotifications by remember { mutableStateOf(false) }
+    var expandedNotifKey by remember { mutableStateOf<String?>(null) }
+    var replyingNotifKey by remember { mutableStateOf<String?>(null) }
+    var replyDraft by remember { mutableStateOf("") }
+    var replyStatusFeedback by remember { mutableStateOf<Pair<String, String>?>(null) }
     var swipeUpAccumulator by remember { mutableFloatStateOf(0f) }
     val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
     val timeText = runCatching { timeFormat.format(now) }.getOrDefault("--:--")
     val dateText = runCatching { dateFormat.format(now).replaceFirstChar { it.uppercase() } }.getOrDefault("")
+    val coreTime = timeText.substringBefore(" ")
+    val amPmPart = timeText.substringAfter(" ", "").trim()
+    val hourPart = coreTime.substringBefore(":", coreTime)
+    val minutePart = coreTime.substringAfter(":", "")
     val tempValue = weather?.let {
         if (weatherFahrenheit) (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt() else it.tempCelsius
     }
@@ -4834,127 +4921,263 @@ fun LockScreen(
                 modifier = headerModifier,
                 horizontalAlignment = if (isCompact) Alignment.Start else Alignment.CenterHorizontally
             ) {
-                if (isIphone) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = dateText,
-                            color = mutedColor,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = fontFamily
-                        )
-                        if (showWeather && weather != null && tempValue != null) {
+                when {
+                    isIphone -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Text(
-                                text = "·",
-                                color = mutedColor,
-                                fontSize = 15.sp,
-                                fontFamily = fontFamily
-                            )
-                            WeatherStatusIcon(
-                                condition = weather.condition,
-                                tint = fgColor.copy(alpha = 0.82f),
-                                size = 16.dp
-                            )
-                            Text(
-                                text = "\$tempValue°",
+                                text = dateText,
                                 color = mutedColor,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
                                 fontFamily = fontFamily
                             )
+                            if (showWeather && weather != null && tempValue != null) {
+                                Text(
+                                    text = "·",
+                                    color = mutedColor,
+                                    fontSize = 15.sp,
+                                    fontFamily = fontFamily
+                                )
+                                WeatherStatusIcon(
+                                    condition = weather.condition,
+                                    tint = fgColor.copy(alpha = 0.82f),
+                                    size = 16.dp
+                                )
+                                Text(
+                                    text = "\$tempValue°",
+                                    color = mutedColor,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = fontFamily
+                                )
+                            }
                         }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    BoxWithConstraints(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val condenseX = if (isLandscape) 0.74f else 0.68f
-                        val stretchY = if (isLandscape) 1.32f else 1.58f
-                        val charFactor = if (timeText.length > 5) 3.1f else 2.02f
-                        val maxFitSp = ((maxWidth.value * 0.94f) / charFactor).roundToInt().coerceAtLeast(52)
-                        val desiredSp = if (isLandscape) {
-                            (clockScale.iphoneLockSp * 0.68f).roundToInt()
-                        } else {
-                            clockScale.iphoneLockSp
-                        }
-                        val effectiveIphoneSp = minOf(desiredSp, maxFitSp).coerceIn(52, 188)
-                        val boxHeightDp = (effectiveIphoneSp * 0.84f * stretchY).dp
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(boxHeightDp),
+                        Spacer(modifier = Modifier.height(6.dp))
+                        BoxWithConstraints(
+                            modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = timeText,
-                                color = fgColor.copy(alpha = 0.90f),
-                                fontSize = effectiveIphoneSp.sp,
-                                lineHeight = effectiveIphoneSp.sp,
-                                fontFamily = clockFont,
-                                fontWeight = FontWeight.Light,
-                                letterSpacing = (-3.5).sp,
-                                maxLines = 1,
-                                softWrap = false,
+                            val condenseX = if (isLandscape) 0.74f else 0.68f
+                            val stretchY = if (isLandscape) 1.32f else 1.58f
+                            val charFactor = if (timeText.length > 5) 3.1f else 2.02f
+                            val maxFitSp = ((maxWidth.value * 0.94f) / charFactor).roundToInt().coerceAtLeast(52)
+                            val desiredSp = if (isLandscape) {
+                                (clockScale.iphoneLockSp * 0.68f).roundToInt()
+                            } else {
+                                clockScale.iphoneLockSp
+                            }
+                            val effectiveIphoneSp = minOf(desiredSp, maxFitSp).coerceIn(52, 188)
+                            val boxHeightDp = (effectiveIphoneSp * 0.84f * stretchY).dp
+
+                            Box(
                                 modifier = Modifier
-                                    .wrapContentWidth(unbounded = true)
-                                    .graphicsLayer(
-                                        scaleX = condenseX,
-                                        scaleY = stretchY
-                                    )
-                            )
+                                    .fillMaxWidth()
+                                    .height(boxHeightDp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = timeText,
+                                    color = fgColor.copy(alpha = 0.90f),
+                                    fontSize = effectiveIphoneSp.sp,
+                                    lineHeight = effectiveIphoneSp.sp,
+                                    fontFamily = clockFont,
+                                    fontWeight = FontWeight.Light,
+                                    letterSpacing = (-3.5).sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .wrapContentWidth(unbounded = true)
+                                        .graphicsLayer(
+                                            scaleX = condenseX,
+                                            scaleY = stretchY
+                                        )
+                                )
+                            }
                         }
                     }
-                } else {
-                    val standardSp = if (isCompact) {
-                        (clockScale.lockSp - 12).coerceAtLeast(30)
-                    } else if (isLandscape) {
-                        clockScale.lockSp.coerceAtMost(72)
-                    } else {
-                        clockScale.lockSp
-                    }
-                    Text(
-                        text = timeText,
-                        color = fgColor,
-                        fontSize = standardSp.sp,
-                        lineHeight = (standardSp + 4).sp,
-                        fontFamily = clockFont,
-                        fontWeight = when (lockClockStyle) {
-                            LockClockStyleMode.COMPACTO -> FontWeight.SemiBold
-                            LockClockStyleMode.EDITORIAL -> FontWeight.Normal
-                            else -> FontWeight.Light
-                        },
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = dateText,
-                        color = mutedColor,
-                        fontSize = 14.sp,
-                        fontFamily = fontFamily
-                    )
-                    if (showWeather && weather != null && tempValue != null) {
+
+                    isMinimal -> {
+                        val stackSp = if (isLandscape) {
+                            (clockScale.lockSp * 0.9f).roundToInt().coerceIn(48, 68)
+                        } else {
+                            (clockScale.lockSp + 26).coerceIn(66, 108)
+                        }
+                        val stackLineHeight = (stackSp * 0.88f).roundToInt()
+                        Text(
+                            text = dateText.uppercase(),
+                            color = mutedColor,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.8.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = FontFamily.SansSerif
+                        )
                         Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            WeatherStatusIcon(
-                                condition = weather.condition,
-                                tint = fgColor.copy(alpha = 0.85f),
-                                size = 16.dp
-                            )
+                        Text(
+                            text = hourPart,
+                            color = fgColor,
+                            fontSize = stackSp.sp,
+                            lineHeight = stackLineHeight.sp,
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.ExtraLight,
+                            letterSpacing = (-2).sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (minutePart.isNotEmpty()) {
                             Text(
-                                text = "\$tempValue\$tempUnit · \${weather.condition} · \${weather.city}",
-                                color = mutedColor,
-                                fontSize = 13.sp,
-                                fontFamily = fontFamily
+                                text = minutePart,
+                                color = fgColor.copy(alpha = 0.72f),
+                                fontSize = stackSp.sp,
+                                lineHeight = stackLineHeight.sp,
+                                fontFamily = FontFamily.SansSerif,
+                                fontWeight = FontWeight.ExtraLight,
+                                letterSpacing = (-2).sp,
+                                maxLines = 1,
+                                softWrap = false
                             )
+                        }
+                        if (amPmPart.isNotEmpty()) {
+                            Text(
+                                text = amPmPart.uppercase(),
+                                color = mutedColor,
+                                fontSize = 11.sp,
+                                letterSpacing = 1.5.sp,
+                                fontFamily = FontFamily.SansSerif
+                            )
+                        }
+                        if (showWeather && weather != null && tempValue != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                WeatherStatusIcon(
+                                    condition = weather.condition,
+                                    tint = mutedColor,
+                                    size = 15.dp
+                                )
+                                Text(
+                                    text = "\$tempValue\$tempUnit · \${weather.condition}",
+                                    color = mutedColor,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.SansSerif
+                                )
+                            }
+                        }
+                    }
+
+                    isEditorial -> {
+                        val editorialSp = if (isLandscape) {
+                            clockScale.lockSp.coerceAtMost(68)
+                        } else {
+                            (clockScale.lockSp + 12).coerceIn(58, 102)
+                        }
+                        Text(
+                            text = dateText.uppercase(),
+                            color = mutedColor,
+                            fontSize = 11.sp,
+                            letterSpacing = 2.0.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = FontFamily.Serif
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier
+                                .width(52.dp)
+                                .padding(vertical = 8.dp),
+                            color = mutedColor.copy(alpha = 0.4f)
+                        )
+                        Text(
+                            text = timeText,
+                            color = fgColor,
+                            fontSize = editorialSp.sp,
+                            lineHeight = (editorialSp + 4).sp,
+                            fontFamily = FontFamily.Serif,
+                            fontStyle = FontStyle.Italic,
+                            fontWeight = FontWeight.Normal,
+                            letterSpacing = (-1).sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (showWeather && weather != null && tempValue != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                WeatherStatusIcon(
+                                    condition = weather.condition,
+                                    tint = fgColor.copy(alpha = 0.85f),
+                                    size = 16.dp
+                                )
+                                Text(
+                                    text = "\$tempValue\$tempUnit — \${weather.condition} · \${weather.city}",
+                                    color = mutedColor,
+                                    fontSize = 13.sp,
+                                    fontStyle = FontStyle.Italic,
+                                    fontFamily = FontFamily.Serif
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        val compactSp = (clockScale.lockSp - 18).coerceIn(30, 50)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = timeText,
+                                    color = fgColor,
+                                    fontSize = compactSp.sp,
+                                    lineHeight = (compactSp + 2).sp,
+                                    fontFamily = fontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-1).sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                Text(
+                                    text = dateText,
+                                    color = mutedColor,
+                                    fontSize = 12.sp,
+                                    fontFamily = fontFamily,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                            }
+                            if (showWeather && weather != null && tempValue != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    WeatherStatusIcon(
+                                        condition = weather.condition,
+                                        tint = fgColor.copy(alpha = 0.88f),
+                                        size = 24.dp
+                                    )
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = "\$tempValue\$tempUnit",
+                                            color = fgColor,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = fontFamily
+                                        )
+                                        Text(
+                                            text = weather.condition,
+                                            color = mutedColor,
+                                            fontSize = 11.sp,
+                                            fontFamily = fontFamily,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -4965,7 +5188,8 @@ fun LockScreen(
                     text = "${safeLockMessage}",
                     color = mutedColor,
                     fontSize = 12.sp,
-                    fontFamily = fontFamily,
+                    fontStyle = if (isEditorial) FontStyle.Italic else FontStyle.Normal,
+                    fontFamily = if (isEditorial) FontFamily.Serif else fontFamily,
                     textAlign = if (isCompact) TextAlign.Start else TextAlign.Center
                 )`
                     : ''
@@ -5037,16 +5261,35 @@ fun LockScreen(
                                 fontSize = 12.sp,
                                 fontFamily = fontFamily
                             )
-                            if (notifications.size > 2) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (notifications.size > 2) {
+                                    Text(
+                                        text = if (showAllNotifications) "Ver menos" else "Ver todas",
+                                        color = fgColor.copy(alpha = 0.85f),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = fontFamily,
+                                        modifier = Modifier
+                                            .clickable { showAllNotifications = !showAllNotifications }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    )
+                                }
                                 Text(
-                                    text = if (showAllNotifications) "Ver menos" else "Ver todas",
-                                    color = fgColor.copy(alpha = 0.85f),
+                                    text = "Limpiar",
+                                    color = mutedColor,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     fontFamily = fontFamily,
                                     modifier = Modifier
-                                        .clickable { showAllNotifications = !showAllNotifications }
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .clickable {
+                                            expandedNotifKey = null
+                                            replyingNotifKey = null
+                                            onClearNotifications()
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -5055,13 +5298,29 @@ fun LockScreen(
                             val timeLabel = remember(notif.postTime) {
                                 runCatching { timeFormat.format(Date(notif.postTime)) }.getOrDefault("")
                             }
+                            val isExpanded = expandedNotifKey == notif.key
+                            val isReplying = replyingNotifKey == notif.key
+                            val canReply = notif.replyIntent != null && notif.replyRemoteInput != null
+                            val bodyText = notif.bigText.ifBlank { notif.text }
+                            val sentMsg = if (replyStatusFeedback?.first == notif.key) replyStatusFeedback?.second else null
+
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(18.dp))
                                     .background(surfaceColor)
-                                    .border(1.dp, mutedColor.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
-                                    .clickable { onOpenNotification(notif) }
+                                    .border(1.dp, mutedColor.copy(alpha = if (isExpanded) 0.38f else 0.2f), RoundedCornerShape(18.dp))
+                                    .clickable {
+                                        if (isExpanded) {
+                                            expandedNotifKey = null
+                                            if (isReplying) {
+                                                replyingNotifKey = null
+                                                replyDraft = ""
+                                            }
+                                        } else {
+                                            expandedNotifKey = notif.key
+                                        }
+                                    }
                                     .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -5101,13 +5360,37 @@ fun LockScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Text(
-                                        text = timeLabel,
-                                        color = mutedColor.copy(alpha = 0.85f),
-                                        fontSize = 12.sp,
-                                        fontFamily = fontFamily,
-                                        modifier = Modifier.padding(start = 8.dp)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = timeLabel,
+                                            color = mutedColor.copy(alpha = 0.85f),
+                                            fontSize = 12.sp,
+                                            fontFamily = fontFamily
+                                        )
+                                        Text(
+                                            text = if (isExpanded) "▴" else "▾",
+                                            color = mutedColor,
+                                            fontSize = 12.sp
+                                        )
+                                        Text(
+                                            text = "×",
+                                            color = mutedColor,
+                                            fontSize = 17.sp,
+                                            modifier = Modifier
+                                                .clickable {
+                                                    if (expandedNotifKey == notif.key) expandedNotifKey = null
+                                                    if (replyingNotifKey == notif.key) {
+                                                        replyingNotifKey = null
+                                                        replyDraft = ""
+                                                    }
+                                                    onDismissNotification(notif.key)
+                                                }
+                                                .padding(horizontal = 4.dp)
+                                        )
+                                    }
                                 }
 
                                 Text(
@@ -5116,20 +5399,170 @@ fun LockScreen(
                                     fontSize = if (isFeatured) 17.sp else 16.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     fontFamily = fontFamily,
-                                    maxLines = 1,
+                                    maxLines = if (isExpanded) 3 else 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
 
-                                if (notif.text.isNotEmpty()) {
+                                if (bodyText.isNotEmpty()) {
                                     Text(
-                                        text = notif.text,
-                                        color = fgColor.copy(alpha = 0.82f),
+                                        text = bodyText,
+                                        color = fgColor.copy(alpha = 0.84f),
                                         fontSize = if (isFeatured) 15.sp else 14.sp,
                                         lineHeight = if (isFeatured) 21.sp else 20.sp,
                                         fontFamily = fontFamily,
-                                        maxLines = if (isFeatured) 3 else 2,
+                                        maxLines = if (isExpanded) 12 else if (isFeatured) 3 else 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+
+                                if (sentMsg != null) {
+                                    Text(
+                                        text = sentMsg,
+                                        color = fgColor.copy(alpha = 0.78f),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = fontFamily
+                                    )
+                                }
+
+                                if (isExpanded) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                                        color = mutedColor.copy(alpha = 0.16f)
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                                .clickable { onOpenNotification(notif) }
+                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = "Abrir",
+                                                color = fgColor,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                fontFamily = fontFamily
+                                            )
+                                        }
+                                        if (canReply) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(
+                                                        if (isReplying) fgColor else Color.Transparent,
+                                                        RoundedCornerShape(10.dp)
+                                                    )
+                                                    .border(1.dp, mutedColor.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+                                                    .clickable {
+                                                        if (isReplying) {
+                                                            replyingNotifKey = null
+                                                            replyDraft = ""
+                                                        } else {
+                                                            replyingNotifKey = notif.key
+                                                            replyDraft = ""
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = notif.replyActionLabel ?: "Responder",
+                                                    color = if (isReplying) surfaceColor else fgColor,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontFamily = fontFamily
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .border(1.dp, mutedColor.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    expandedNotifKey = null
+                                                    replyingNotifKey = null
+                                                    replyDraft = ""
+                                                    onDismissNotification(notif.key)
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = "Descartar",
+                                                color = mutedColor,
+                                                fontSize = 12.sp,
+                                                fontFamily = fontFamily
+                                            )
+                                        }
+                                    }
+
+                                    if (isReplying && canReply) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 6.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .background(bgColor.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                                    .border(1.dp, mutedColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                                            ) {
+                                                if (replyDraft.isEmpty()) {
+                                                    Text(
+                                                        text = "Escribir respuesta...",
+                                                        color = mutedColor,
+                                                        fontSize = 13.sp,
+                                                        fontFamily = fontFamily
+                                                    )
+                                                }
+                                                BasicTextField(
+                                                    value = replyDraft,
+                                                    onValueChange = { replyDraft = it },
+                                                    singleLine = true,
+                                                    textStyle = TextStyle(
+                                                        color = fgColor,
+                                                        fontSize = 13.sp,
+                                                        fontFamily = fontFamily
+                                                    ),
+                                                    cursorBrush = SolidColor(fgColor),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(fgColor)
+                                                    .clickable {
+                                                        val ok = onReplyNotification(notif, replyDraft)
+                                                        if (ok) {
+                                                            replyStatusFeedback = notif.key to "✓ Respuesta enviada"
+                                                            replyDraft = ""
+                                                            replyingNotifKey = null
+                                                        } else {
+                                                            replyStatusFeedback = notif.key to "No se pudo enviar"
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Enviar",
+                                                    color = surfaceColor,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontFamily = fontFamily
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -5642,6 +6075,15 @@ class MainActivity : FragmentActivity() {
                         authenticateAndUnlock {
                             openNotificationItem(item)
                         }
+                    },
+                    onDismissNotification = { key ->
+                        NotificationStore.dismiss(key)
+                    },
+                    onClearNotifications = {
+                        NotificationStore.clearDismissible()
+                    },
+                    onReplyNotification = { item, replyText ->
+                        NotificationStore.sendInlineReply(this@MainActivity, item, replyText)
                     },
                     onRequestNotificationAccess = {
                         authenticateAndUnlock {

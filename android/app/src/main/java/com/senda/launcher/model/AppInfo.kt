@@ -1,6 +1,7 @@
 package com.senda.launcher.model
 
 import android.app.PendingIntent
+import android.app.RemoteInput
 
 enum class AppCategory(val labelEs: String) {
     COMUNICACION("Comunicación"),
@@ -109,8 +110,12 @@ data class AppNotificationItem(
     val appLabel: String,
     val title: String,
     val text: String,
+    val bigText: String = "",
     val postTime: Long,
-    val contentIntent: PendingIntent?
+    val contentIntent: PendingIntent?,
+    val replyIntent: PendingIntent? = null,
+    val replyRemoteInput: RemoteInput? = null,
+    val replyActionLabel: String? = null
 )
 
 data class LauncherSettings(

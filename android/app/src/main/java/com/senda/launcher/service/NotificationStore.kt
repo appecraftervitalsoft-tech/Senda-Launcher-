@@ -1,9 +1,11 @@
 package com.senda.launcher.service
 
+import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -48,6 +50,24 @@ object NotificationStore {
         }
         mainHandler.post {
             notifications = notifications.filterNot { it.key == key }
+        }
+    }
+
+    fun sendInlineReply(context: Context, item: AppNotificationItem, replyText: String): Boolean {
+        val trimmed = replyText.trim()
+        val remoteInput = item.replyRemoteInput ?: return false
+        val replyIntent = item.replyIntent ?: return false
+        if (trimmed.isEmpty()) return false
+        return try {
+            val fillInIntent = Intent()
+            val results = Bundle()
+            results.putCharSequence(remoteInput.resultKey, trimmed)
+            RemoteInput.addResultsToIntent(arrayOf(remoteInput), fillInIntent, results)
+            replyIntent.send(context, 0, fillInIntent)
+            mainHandler.postDelayed({ refreshFromListener() }, 450L)
+            true
+        } catch (_: Throwable) {
+            false
         }
     }
 

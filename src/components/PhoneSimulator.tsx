@@ -124,7 +124,10 @@ interface SimNotification {
   packageName: string;
   title: string;
   text: string;
+  fullText?: string;
   time: string;
+  canReply?: boolean;
+  repliedText?: string;
 }
 
 const INITIAL_NOTIFICATIONS: SimNotification[] = [
@@ -133,8 +136,11 @@ const INITIAL_NOTIFICATIONS: SimNotification[] = [
     appName: 'WhatsApp',
     packageName: 'com.whatsapp',
     title: 'Sofía',
-    text: '¿Nos vemos a las 17:30?',
+    text: '¿Nos vemos a las 17:30 en el café?',
+    fullText:
+      '¿Nos vemos a las 17:30 en la cafetería de siempre? Llevo las llaves de la oficina y el libro que me pediste la semana pasada.',
     time: 'ahora',
+    canReply: true,
   },
   {
     id: 'n2',
@@ -142,7 +148,10 @@ const INITIAL_NOTIFICATIONS: SimNotification[] = [
     packageName: 'de.wetteronline.wetterapp',
     title: 'Pronóstico horario',
     text: '21° · Sin lluvias en las próximas 4 h',
+    fullText:
+      'Temperatura actual 21°C, sensación térmica 21°C. Viento suave del noreste a 12 km/h y cielo mayormente despejado hasta la noche.',
     time: '12 min',
+    canReply: false,
   },
   {
     id: 'n3',
@@ -150,7 +159,10 @@ const INITIAL_NOTIFICATIONS: SimNotification[] = [
     packageName: 'com.google.android.gm',
     title: 'Resumen semanal',
     text: 'Tu agenda para mañana está lista',
+    fullText:
+      'Mañana tienes 3 eventos programados:\n09:30 · Reunión de diseño\n12:00 · Revisión semanal\n16:30 · Entrega de prototipo',
     time: '35 min',
+    canReply: true,
   },
 ];
 
@@ -177,6 +189,9 @@ export function PhoneSimulator({
   const [launchedToast, setLaunchedToast] = useState<LauncherApp | null>(null);
   const [lockNoticeToast, setLockNoticeToast] = useState<string | null>(null);
   const [showAllLockNotifs, setShowAllLockNotifs] = useState(false);
+  const [expandedLockNotifId, setExpandedLockNotifId] = useState<string | null>(null);
+  const [replyingLockNotifId, setReplyingLockNotifId] = useState<string | null>(null);
+  const [lockReplyDraft, setLockReplyDraft] = useState('');
   const [phoneSubView, setPhoneSubView] = useState<'home' | 'settings' | 'edit-pinned' | 'edit-dock' | 'swap-dock' | 'pick-weather-app'>('home');
   const [dockSlotToSwap, setDockSlotToSwap] = useState<number | null>(null);
 
@@ -979,10 +994,14 @@ export function PhoneSimulator({
               }`}
             >
               <div
-                className={`${isLandscape ? 'w-[44%] shrink-0' : 'shrink-0'} ${
+                className={`${
                   config.lockClockStyle === 'compact'
-                    ? 'text-left space-y-1.5'
-                    : 'text-center space-y-1'
+                    ? isLandscape
+                      ? 'w-[44%] shrink-0 text-left space-y-1.5'
+                      : 'w-full shrink-0 text-left space-y-1.5'
+                    : isLandscape
+                    ? 'w-[44%] shrink-0 text-center space-y-1'
+                    : 'shrink-0 text-center space-y-1'
                 }`}
               >
                 {config.lockClockStyle === 'iphone' ? (
@@ -1004,10 +1023,7 @@ export function PhoneSimulator({
                               className="w-3.5 h-3.5 shrink-0"
                             />
                             <span>
-                              {config.weatherUnit === 'F'
-                                ? Math.round((weather.tempC * 9) / 5 + 32)
-                                : weather.tempC}
-                              °
+                              {formatTemp(weather.tempC)}°
                             </span>
                           </span>
                         </>
@@ -1026,46 +1042,92 @@ export function PhoneSimulator({
                       </div>
                     </div>
                   </>
-                ) : (
-                  <>
-                    <div className={`inline-flex items-center gap-1.5 text-[11px] ${themeClasses.muted}`}>
-                      <Lock className="w-3 h-3" />
-                      <span>Bloqueado</span>
+                ) : config.lockClockStyle === 'minimal' ? (
+                  (() => {
+                    const core = timeString.split(/\s+/)[0] ?? timeString;
+                    const suffix = timeString.split(/\s+/).slice(1).join(' ');
+                    const [hh, mm] = core.split(':');
+                    return (
+                      <div className="flex flex-col items-center py-1">
+                        <div className={`text-[10px] font-sans font-medium uppercase tracking-[0.18em] ${themeClasses.muted}`}>
+                          {dateString}
+                        </div>
+                        <div className="mt-1.5 font-sans font-extralight tabular-nums tracking-[-0.03em] leading-[0.86] select-none">
+                          <div className={isLandscape ? 'text-[52px]' : 'text-[72px]'}>{hh}</div>
+                          {mm && (
+                            <div className={`${isLandscape ? 'text-[52px]' : 'text-[72px]'} opacity-70`}>
+                              {mm}
+                            </div>
+                          )}
+                        </div>
+                        {suffix && (
+                          <div className={`mt-1 text-[10px] font-sans uppercase tracking-[0.16em] ${themeClasses.muted}`}>
+                            {suffix}
+                          </div>
+                        )}
+                        {config.showWeather && (
+                          <div className={`mt-2 inline-flex items-center gap-1.5 text-[11px] font-sans ${themeClasses.muted}`}>
+                            <WeatherConditionIcon condition={weather.condition} className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {formatTemp(weather.tempC)}°{config.weatherUnit} · {weather.condition}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()
+                ) : config.lockClockStyle === 'editorial' ? (
+                  <div className="flex flex-col items-center py-1">
+                    <div className={`text-[10px] font-serif font-medium uppercase tracking-[0.2em] ${themeClasses.muted}`}>
+                      {dateString}
                     </div>
-
+                    <div className={`my-2 w-12 border-t ${themeClasses.subtleBorder}`} />
                     <div
-                      className={`tabular-nums leading-none ${clockMetrics.lock} ${
-                        config.lockClockStyle === 'editorial'
-                          ? 'font-serif font-normal tracking-tight'
-                          : config.lockClockStyle === 'compact'
-                          ? 'font-semibold tracking-tight'
-                          : 'font-light tracking-tight'
+                      className={`font-serif italic font-normal tabular-nums leading-none tracking-tight ${
+                        isLandscape ? 'text-[48px]' : 'text-[66px]'
                       }`}
                     >
                       {timeString}
                     </div>
-
-                    <div className={`text-xs ${themeClasses.muted}`}>
-                      {dateString}
-                      {isEReader ? ' · Modo lectura' : ''}
-                    </div>
-
                     {config.showWeather && (
-                      <div
-                        className={`pt-0.5 inline-flex items-center gap-1.5 text-xs ${themeClasses.muted}`}
-                      >
-                        <WeatherConditionIcon condition={weather.condition} className="w-4 h-4 shrink-0" />
-                        <span>{formatWeatherText()}</span>
+                      <div className={`mt-2 inline-flex items-center gap-1.5 text-xs font-serif italic ${themeClasses.muted}`}>
+                        <WeatherConditionIcon condition={weather.condition} className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {formatTemp(weather.tempC)}°{config.weatherUnit} — {weather.condition} · {weather.city}
+                        </span>
                       </div>
                     )}
-                  </>
+                  </div>
+                ) : (
+                  <div className="w-full flex items-center justify-between gap-3 py-1">
+                    <div className="min-w-0">
+                      <div className="text-[36px] leading-none font-bold tracking-tight tabular-nums">
+                        {timeString}
+                      </div>
+                      <div className={`mt-1 text-[11px] truncate ${themeClasses.muted}`}>
+                        {dateString}
+                        {isEReader ? ' · Lectura' : ''}
+                      </div>
+                    </div>
+                    {config.showWeather && (
+                      <div className="flex items-center gap-2 shrink-0 text-right">
+                        <WeatherConditionIcon condition={weather.condition} className="w-6 h-6 opacity-90 shrink-0" />
+                        <div className="leading-tight">
+                          <div className="text-[17px] font-semibold tabular-nums">
+                            {formatTemp(weather.tempC)}°{config.weatherUnit}
+                          </div>
+                          <div className={`text-[10px] ${themeClasses.muted}`}>{weather.condition}</div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 {config.lockMessage.trim() && (
                   <p
                     className={`pt-2 text-xs leading-relaxed ${
                       config.lockClockStyle === 'compact' ? 'max-w-[240px]' : 'mx-auto max-w-[230px]'
-                    } ${themeClasses.muted}`}
+                    } ${config.lockClockStyle === 'editorial' ? 'font-serif italic' : ''} ${themeClasses.muted}`}
                   >
                     {config.lockMessage}
                   </p>
@@ -1083,55 +1145,191 @@ export function PhoneSimulator({
                     <div className="max-h-full overflow-y-auto kanso-scroll space-y-2.5 pr-0.5">
                       <div className={`flex items-center justify-between px-1 text-[11px] ${themeClasses.muted}`}>
                         <span>Notificaciones · {notifications.length}</span>
-                        {notifications.length > 2 && (
+                        <div className="flex items-center gap-3">
+                          {notifications.length > 2 && (
+                            <button
+                              type="button"
+                              onClick={() => setShowAllLockNotifs((v) => !v)}
+                              className="font-medium hover:opacity-80"
+                            >
+                              {showAllLockNotifs ? 'Ver menos' : 'Ver todas'}
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => setShowAllLockNotifs((v) => !v)}
+                            onClick={() => {
+                              setNotifications([]);
+                              setExpandedLockNotifId(null);
+                              setReplyingLockNotifId(null);
+                              setLockReplyDraft('');
+                            }}
                             className="font-medium hover:opacity-80"
                           >
-                            {showAllLockNotifs ? 'Ver menos' : 'Ver todas'}
+                            Limpiar
                           </button>
-                        )}
+                        </div>
                       </div>
                       {(showAllLockNotifs ? notifications : notifications.slice(0, 2)).map((n) => {
                         const isFeatured = notifications.length === 1;
+                        const isExpanded = expandedLockNotifId === n.id;
+                        const isReplying = replyingLockNotifId === n.id;
+                        const displayBody = isExpanded ? (n.fullText ?? n.text) : n.text;
                         return (
-                          <button
+                          <div
                             key={`lock-${n.id}`}
-                            type="button"
-                            onClick={() => setLockNoticeToast(`Desbloqueá para abrir ${n.appName}`)}
-                            className={`w-full text-left rounded-2xl border px-4 py-3 space-y-1.5 transition-opacity hover:opacity-90 ${themeClasses.surface}`}
+                            className={`w-full text-left rounded-2xl border px-3.5 py-3 space-y-1.5 transition-colors ${themeClasses.surface}`}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span
-                                  className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-semibold shrink-0 border ${themeClasses.subtleBorder}`}
-                                >
-                                  {n.appName.slice(0, 1).toUpperCase()}
-                                </span>
-                                <span className={`text-[12px] font-medium truncate ${themeClasses.muted}`}>
-                                  {n.appName}
-                                </span>
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => {
+                                setExpandedLockNotifId(isExpanded ? null : n.id);
+                                if (isExpanded && isReplying) {
+                                  setReplyingLockNotifId(null);
+                                  setLockReplyDraft('');
+                                }
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setExpandedLockNotifId(isExpanded ? null : n.id);
+                                }
+                              }}
+                              className="cursor-pointer space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-semibold shrink-0 border ${themeClasses.subtleBorder}`}
+                                  >
+                                    {n.appName.slice(0, 1).toUpperCase()}
+                                  </span>
+                                  <span className={`text-[12px] font-medium truncate ${themeClasses.muted}`}>
+                                    {n.appName}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span className={`text-[11px] tabular-nums ${themeClasses.muted}`}>
+                                    {n.time}
+                                  </span>
+                                  {isExpanded ? (
+                                    <ChevronUp className={`w-3.5 h-3.5 ${themeClasses.muted}`} />
+                                  ) : (
+                                    <ChevronDown className={`w-3.5 h-3.5 ${themeClasses.muted}`} />
+                                  )}
+                                  <button
+                                    type="button"
+                                    aria-label={`Descartar notificación de ${n.appName}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setNotifications((prev) => prev.filter((item) => item.id !== n.id));
+                                      if (expandedLockNotifId === n.id) setExpandedLockNotifId(null);
+                                      if (replyingLockNotifId === n.id) {
+                                        setReplyingLockNotifId(null);
+                                        setLockReplyDraft('');
+                                      }
+                                    }}
+                                    className={`p-0.5 rounded hover:opacity-100 opacity-70 ${themeClasses.muted}`}
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
                               </div>
-                              <span className={`text-[11px] tabular-nums shrink-0 ${themeClasses.muted}`}>
-                                {n.time}
-                              </span>
+                              <div
+                                className={`font-semibold leading-snug ${isExpanded ? '' : 'truncate'} ${
+                                  isFeatured ? 'text-[16px]' : 'text-[15px]'
+                                }`}
+                              >
+                                {n.title}
+                              </div>
+                              <div
+                                className={`leading-snug whitespace-pre-line ${
+                                  isExpanded ? '' : 'line-clamp-2'
+                                } ${isFeatured ? 'text-[14px]' : 'text-[13px]'} ${themeClasses.muted}`}
+                              >
+                                {displayBody}
+                              </div>
+                              {n.repliedText && (
+                                <div className="text-[11px] font-medium opacity-80">
+                                  ✓ Tu respuesta: "{n.repliedText}"
+                                </div>
+                              )}
                             </div>
-                            <div
-                              className={`font-semibold leading-snug truncate ${
-                                isFeatured ? 'text-[16px]' : 'text-[15px]'
-                              }`}
-                            >
-                              {n.title}
-                            </div>
-                            <div
-                              className={`leading-snug line-clamp-2 ${
-                                isFeatured ? 'text-[14px]' : 'text-[13px]'
-                              } ${themeClasses.muted}`}
-                            >
-                              {n.text}
-                            </div>
-                          </button>
+
+                            {isExpanded && (
+                              <div className={`pt-2 mt-1 border-t ${themeClasses.subtleBorder} space-y-2`}>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setLockNoticeToast(`Desbloqueá para abrir ${n.appName}`)}
+                                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium ${themeClasses.surface} ${themeClasses.hoverRow}`}
+                                  >
+                                    Abrir
+                                  </button>
+                                  {n.canReply && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setReplyingLockNotifId(isReplying ? null : n.id);
+                                        setLockReplyDraft('');
+                                      }}
+                                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium ${
+                                        isReplying ? themeClasses.toast : `${themeClasses.surface} ${themeClasses.hoverRow}`
+                                      }`}
+                                    >
+                                      Responder
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setNotifications((prev) => prev.filter((item) => item.id !== n.id));
+                                      setExpandedLockNotifId(null);
+                                      setReplyingLockNotifId(null);
+                                      setLockReplyDraft('');
+                                    }}
+                                    className={`ml-auto px-2.5 py-1 rounded-lg border text-[11px] ${themeClasses.surface} ${themeClasses.muted}`}
+                                  >
+                                    Descartar
+                                  </button>
+                                </div>
+
+                                {isReplying && n.canReply && (
+                                  <form
+                                    onSubmit={(e) => {
+                                      e.preventDefault();
+                                      const trimmed = lockReplyDraft.trim();
+                                      if (!trimmed) return;
+                                      setNotifications((prev) =>
+                                        prev.map((item) =>
+                                          item.id === n.id ? { ...item, repliedText: trimmed } : item
+                                        )
+                                      );
+                                      setLockReplyDraft('');
+                                      setReplyingLockNotifId(null);
+                                      setLockNoticeToast(`Respuesta enviada a ${n.title}`);
+                                    }}
+                                    className="flex items-center gap-1.5"
+                                  >
+                                    <input
+                                      type="text"
+                                      value={lockReplyDraft}
+                                      onChange={(e) => setLockReplyDraft(e.target.value)}
+                                      placeholder="Escribir respuesta..."
+                                      className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border text-xs bg-transparent outline-none ${themeClasses.surface}`}
+                                    />
+                                    <button
+                                      type="submit"
+                                      disabled={!lockReplyDraft.trim()}
+                                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold disabled:opacity-40 ${themeClasses.toast}`}
+                                    >
+                                      Enviar
+                                    </button>
+                                  </form>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         );
                       })}
                       {!showAllLockNotifs && notifications.length > 2 && (

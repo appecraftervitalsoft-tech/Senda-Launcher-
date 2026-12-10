@@ -328,6 +328,15 @@ class MainActivity : FragmentActivity() {
                             openNotificationItem(item)
                         }
                     },
+                    onDismissNotification = { key ->
+                        NotificationStore.dismiss(key)
+                    },
+                    onClearNotifications = {
+                        NotificationStore.clearDismissible()
+                    },
+                    onReplyNotification = { item, replyText ->
+                        NotificationStore.sendInlineReply(this@MainActivity, item, replyText)
+                    },
                     onRequestNotificationAccess = {
                         authenticateAndUnlock {
                             NotificationStore.openPermissionSettings(this@MainActivity)
