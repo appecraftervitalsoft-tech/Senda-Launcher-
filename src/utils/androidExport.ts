@@ -244,6 +244,15 @@ android {
     }
 
     signingConfigs {
+        getByName("debug") {
+            val fixedDebugStore = file("debug.keystore")
+            if (fixedDebugStore.exists()) {
+                storeFile = fixedDebugStore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
         val releaseStore = file("signing.jks")
         if (releaseStore.exists()) {
             create("release") {
@@ -6853,41 +6862,23 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Restaurar firma debug en caché
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: ${pascalName.toLowerCase()}-debug-keystore-v1
-
       - name: Preparar firma fija del APK
         env:
-          GH_TOKEN: \${{ github.token }}
           SIGNING_KEYSTORE_BASE64: \${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           SIGNING_STORE_PASSWORD: \${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: \${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: \${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          mkdir -p ~/.android
           if [ -n "\${SIGNING_KEYSTORE_BASE64:-}" ]; then
             echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > app/signing.jks
             echo "USE_RELEASE_SIGNING=true" >> "$GITHUB_ENV"
           else
-            if ! gh release download signing-keystore -p "debug.keystore" -O ~/.android/debug.keystore --clobber 2>/dev/null; then
-              if [ ! -f ~/.android/debug.keystore ]; then
-                keytool -genkeypair -v \\
-                  -keystore ~/.android/debug.keystore \\
-                  -storepass android \\
-                  -alias androiddebugkey \\
-                  -keypass android \\
-                  -keyalg RSA -keysize 2048 -validity 10000 \\
-                  -dname "CN=Android Debug,O=Android,C=US"
-              fi
-              gh release create signing-keystore ~/.android/debug.keystore \\
-                --target "\${{ github.sha }}" \\
-                --prerelease \\
-                --title "Firma APK fija (no borrar)" \\
-                --notes "Certificado fijo para actualizar la app sin tener que desinstalar." 2>/dev/null || true
+            if [ ! -f app/debug.keystore ]; then
+              echo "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" | base64 -d > app/debug.keystore
             fi
+            keytool -list -keystore app/debug.keystore -storepass android >/dev/null
+            mkdir -p ~/.android
+            cp app/debug.keystore ~/.android/debug.keystore
           fi
 
       - name: Compilar APK instalable
@@ -6917,7 +6908,7 @@ Launcher minimalista y ligero para Android escrito en **Kotlin + Jetpack Compose
 1. Crea un repositorio nuevo en GitHub y sube el contenido de esta carpeta (incluyendo \`.github/workflows/build-apk.yml\`).
 2. Ve a la pestaña **Actions** de tu repositorio y espera ~2 minutos a que termine el flujo **Compilar ${displayTitle} APK**.
 3. Descarga el artefacto **${pascalName}-APK**, pasa el APK a tu teléfono Android e instálalo.
-4. La firma queda guardada de forma fija en el release \`signing-keystore\` (o usando \`SIGNING_KEYSTORE_BASE64\` en Secrets) para que las futuras actualizaciones se instalen encima sin desinstalar.
+4. Todas las compilaciones usan una firma fija determinista (o \`SIGNING_KEYSTORE_BASE64\` en Secrets) para que las futuras actualizaciones se instalen encima sin desinstalar.
 
 ## Opción 2: Compilar localmente en Android Studio
 1. Abre esta carpeta directamente en **Android Studio** (Koala o superior).

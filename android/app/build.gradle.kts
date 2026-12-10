@@ -21,6 +21,15 @@ android {
     }
 
     signingConfigs {
+        getByName("debug") {
+            val fixedDebugStore = file("debug.keystore")
+            if (fixedDebugStore.exists()) {
+                storeFile = fixedDebugStore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
         val releaseStore = file("signing.jks")
         if (releaseStore.exists()) {
             create("release") {
