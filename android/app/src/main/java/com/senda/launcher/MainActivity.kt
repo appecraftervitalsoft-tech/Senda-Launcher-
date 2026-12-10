@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -56,6 +57,7 @@ class MainActivity : FragmentActivity() {
     private var sawSystemKeyguardLocked = false
     private var suppressAutoBiometricOnce = false
     private var receiversRegistered = false
+    private var isResumedState = false
     private var pendingPostUnlockAction: (() -> Unit)? = null
     private var autoFingerprintRetries = 0
     private val autoFingerprintRunnable = Runnable { triggerFingerprintIfReady() }
@@ -70,6 +72,7 @@ class MainActivity : FragmentActivity() {
     private var locationPermissionGranted by mutableStateOf(false)
     private var isDefaultHomeGranted by mutableStateOf(false)
     private var biometricAvailable by mutableStateOf(false)
+    private var overlayPermissionGranted by mutableStateOf(false)
     private var settingsPageState by mutableStateOf<String?>(null)
     private var drawerOpenState by mutableStateOf(false)
     private var homeResetSignal by mutableIntStateOf(0)
@@ -115,6 +118,7 @@ class MainActivity : FragmentActivity() {
                                     addFlags(
                                         Intent.FLAG_ACTIVITY_NEW_TASK or
                                             Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
                                             Intent.FLAG_ACTIVITY_NO_ANIMATION
                                     )
                                 }
@@ -137,12 +141,13 @@ class MainActivity : FragmentActivity() {
                                 sawSystemKeyguardLocked = true
                             }
                             configureShowWhenLocked(true)
-                            if (!hasWindowFocus()) {
+                            if (!isResumedState || !hasWindowFocus()) {
                                 try {
                                     val showLock = Intent(this@MainActivity, MainActivity::class.java).apply {
                                         addFlags(
                                             Intent.FLAG_ACTIVITY_NEW_TASK or
                                                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
                                                 Intent.FLAG_ACTIVITY_NO_ANIMATION
                                         )
                                     }
@@ -387,6 +392,7 @@ class MainActivity : FragmentActivity() {
                     locationPermissionHint = locationPermissionHint,
                     isDefaultLauncher = isDefaultHomeGranted,
                     biometricAvailable = biometricAvailable,
+                    overlayPermissionGranted = overlayPermissionGranted,
                     initialPage = settingsPageState ?: "main",
                     onUpdateSettings = { next ->
                         val focusChanged = next.focusMode != settingsState.focusMode
@@ -436,6 +442,9 @@ class MainActivity : FragmentActivity() {
                     },
                     onOpenSecuritySettings = {
                         openSettingsIntent(Settings.ACTION_SECURITY_SETTINGS)
+                    },
+                    onOpenOverlaySettings = {
+                        openOverlayPermissionSettings()
                     },
                     onAddWebShortcut = { label, url ->
                         val cleanUrl = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
@@ -571,6 +580,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isResumedState = true
         clockTickMillis = System.currentTimeMillis()
         syncSystemKeyguardState()
         val prevLocation = locationPermissionGranted
@@ -599,6 +609,11 @@ class MainActivity : FragmentActivity() {
             }
             scheduleFingerprintAutoStart(150L, resetRetries = true)
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        isResumedState = false
     }
 
     override fun onStop() {
@@ -821,7 +836,9 @@ class MainActivity : FragmentActivity() {
             return
         }
         pendingPostUnlockAction = onUnlocked
-        if (settingsState.fingerprintUnlock && biometricAvailable) {
+        if (isSystemKeyguardSecureAndLocked()) {
+            finishUnlockTransition()
+        } else if (settingsState.fingerprintUnlock && biometricAvailable) {
             suppressAutoBiometricOnce = false
             promptFingerprintUnlock(
                 subtitleOverride = promptReason,
@@ -849,6 +866,10 @@ class MainActivity : FragmentActivity() {
         try {
             syncSystemKeyguardState()
             if (!isLockedState || !settingsState.lockScreenEnabled) return
+            if (isSystemKeyguardSecureAndLocked()) {
+                lockErrorHint = "Bloqueo nativo activo · toca Desbloquear para ingresar patrón"
+                return
+            }
             val pm = getSystemService(PowerManager::class.java)
             val interactive = pm?.isInteractive ?: true
             if (
@@ -868,7 +889,7 @@ class MainActivity : FragmentActivity() {
                 }
                 return
             }
-            promptFingerprintUnlock { finishUnlockTransition {} }
+            promptFingerprintUnlock { finishUnlockTransition() }
         } catch (_: Throwable) {
         }
     }
@@ -896,6 +917,11 @@ class MainActivity : FragmentActivity() {
         locationPermissionGranted = weatherRepository.hasLocationPermission()
         isDefaultHomeGranted = checkIsDefaultLauncher()
         biometricAvailable = checkBiometricAvailable()
+        overlayPermissionGranted = try {
+            Settings.canDrawOverlays(this)
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun checkIsDefaultLauncher(): Boolean {
@@ -1073,6 +1099,18 @@ class MainActivity : FragmentActivity() {
     private fun openSettingsIntent(action: String) {
         try {
             startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Throwable) {
+            NotificationStore.openAppDetailsSettings(this)
+        }
+    }
+
+    private fun openOverlayPermissionSettings() {
+        try {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.fromParts("package", packageName, null)
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
         } catch (_: Throwable) {
             NotificationStore.openAppDetailsSettings(this)
         }

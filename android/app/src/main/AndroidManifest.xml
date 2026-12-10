@@ -9,6 +9,8 @@
     <!-- Desbloqueo por huella -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.USE_FINGERPRINT" />
+    <!-- Evita que el sistema bloquee abrir la pantalla de bloqueo al apagar desde otras apps -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:allowBackup="false"

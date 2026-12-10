@@ -39,6 +39,7 @@ fun SettingsScreen(
     locationPermissionHint: String? = null,
     isDefaultLauncher: Boolean,
     biometricAvailable: Boolean,
+    overlayPermissionGranted: Boolean,
     initialPage: String = "main",
     onUpdateSettings: (LauncherSettings) -> Unit,
     onTogglePinned: (String) -> Unit,
@@ -48,6 +49,7 @@ fun SettingsScreen(
     onOpenRestrictedSettings: () -> Unit,
     onOpenDefaultHomeSettings: () -> Unit,
     onOpenSecuritySettings: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
     onAddWebShortcut: (String, String) -> Unit,
     onRemoveWebShortcut: (String) -> Unit,
     onTestLock: () -> Unit,
@@ -793,7 +795,15 @@ fun SettingsScreen(
                         }
                     )
                     SettingsActionRow(
-                        title = "Seguridad del sistema (huella o quitar bloqueo nativo)",
+                        title = "Mostrar sobre otras apps (evita bloqueo de Motorola al salir de apps)",
+                        value = if (overlayPermissionGranted) "Activo" else "Permitir",
+                        fgColor = fgColor,
+                        mutedColor = mutedColor,
+                        fontFamily = fontFamily,
+                        onClick = onOpenOverlaySettings
+                    )
+                    SettingsActionRow(
+                        title = "Seguridad del sistema (huella o bloqueo nativo)",
                         value = "Ajustes",
                         fgColor = fgColor,
                         mutedColor = mutedColor,
@@ -807,6 +817,13 @@ fun SettingsScreen(
                         mutedColor = mutedColor,
                         fontFamily = fontFamily,
                         onClick = onTestLock
+                    )
+                    Text(
+                        text = "Nota Android/Motorola: si tienes Patrón o PIN en el sistema, Android no permite que ninguna app externa lo desbloquee solo con huella (pedirá patrón tras verificar). Para usar huella directa del sistema sin doble bloqueo, desactiva 'Pantalla de bloqueo de Senda'; o pon el bloqueo de Android en 'Deslizar' para usar solo la pantalla de Senda.",
+                        color = mutedColor,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        fontFamily = fontFamily
                     )
                 }
             }
