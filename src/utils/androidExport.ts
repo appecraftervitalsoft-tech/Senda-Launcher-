@@ -1411,15 +1411,17 @@ class LauncherPrefs(context: Context) {
         return arr.toString()
     }
 
+    fun defaultPinnedPackages(): Set<String> = setOf(
+        ${pinnedPackages || '"com.google.android.dialer"'}
+    )
+
     fun loadPinnedPackages(): Set<String> {
         val saved = try {
             prefs.getStringSet("pinned_packages", null)?.toSet()
         } catch (_: Throwable) {
             null
         }
-        return saved ?: setOf(
-            ${pinnedPackages || '"com.google.android.dialer"'}
-        )
+        return saved ?: defaultPinnedPackages()
     }
 
     fun savePinnedPackages(packages: Set<String>) {
@@ -2017,6 +2019,7 @@ fun SettingsScreen(
     initialPage: String = "main",
     onUpdateSettings: (LauncherSettings) -> Unit,
     onTogglePinned: (String) -> Unit,
+    onClearPinned: () -> Unit = {},
     onSwapDockSlot: (Int, String) -> Unit,
     onRequestWeatherGps: () -> Unit,
     onRequestNotificationAccess: () -> Unit,
@@ -2197,6 +2200,30 @@ fun SettingsScreen(
                 fontFamily = fontFamily,
                 modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
             )
+            if (pinnedPackages.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "\${pinnedPackages.size} fijadas (máx. 6 visibles en inicio)",
+                        color = mutedColor,
+                        fontSize = 12.sp,
+                        fontFamily = fontFamily
+                    )
+                    Text(
+                        text = "Quitar todas",
+                        color = fgColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = fontFamily,
+                        modifier = Modifier
+                            .clickable(onClick = onClearPinned)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
             LazyColumn(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
                 if (filteredPickerApps.isEmpty()) {
                     item(key = "pinned_empty") {
@@ -3729,7 +3756,8 @@ fun LauncherScreen(
                                             modifier = Modifier.clickable { onOpenSettings("pinned") }.padding(vertical = 8.dp)
                                         )
                                     } else {
-                                        pinnedApps.forEach { app ->
+                                        val homePinnedApps = pinnedApps.take(6)
+                                        homePinnedApps.forEach { app ->
                                             AppRow(
                                                 app = app,
                                                 itemSp = itemSp,
@@ -3741,6 +3769,17 @@ fun LauncherScreen(
                                                 loadIcon = loadIcon,
                                                 compact = true,
                                                 onClick = { onLaunchApp(app.packageName) }
+                                            )
+                                        }
+                                        if (pinnedApps.size > homePinnedApps.size) {
+                                            Text(
+                                                text = "+\${pinnedApps.size - homePinnedApps.size} más · Editar",
+                                                color = mutedColor,
+                                                fontSize = 11.sp,
+                                                fontFamily = fontFamily,
+                                                modifier = Modifier
+                                                    .clickable { onOpenSettings("pinned") }
+                                                    .padding(top = 4.dp, bottom = 2.dp)
                                             )
                                         }
                                     }
@@ -5352,6 +5391,18 @@ class MainActivity : ComponentActivity() {
             handleIncomingShortcutIntent(intent)
         } catch (_: Throwable) {
         }
+        try {
+            if (appsState.isNotEmpty() &&
+                pinnedState.size > 15 &&
+                pinnedState.size >= (appsState.size * 0.35).toInt()
+            ) {
+                val cleanPinned = prefs.defaultPinnedPackages()
+                pinnedState = cleanPinned
+                prefs.savePinnedPackages(cleanPinned)
+                reloadAppsList()
+            }
+        } catch (_: Throwable) {
+        }
 
         try {
             if (settingsState.dockPackages.isEmpty() && settingsState.dockCount > 0 && appsState.isNotEmpty()) {
@@ -5480,6 +5531,11 @@ class MainActivity : ComponentActivity() {
                         val updated = if (pinnedState.contains(pkg)) pinnedState - pkg else pinnedState + pkg
                         pinnedState = updated
                         prefs.savePinnedPackages(updated)
+                        reloadAppsList()
+                    },
+                    onClearPinned = {
+                        pinnedState = emptySet()
+                        prefs.savePinnedPackages(emptySet())
                         reloadAppsList()
                     },
                     onSwapDockSlot = { slotIndex, newPkg ->

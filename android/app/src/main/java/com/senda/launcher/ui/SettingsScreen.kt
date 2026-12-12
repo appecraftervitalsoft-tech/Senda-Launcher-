@@ -41,6 +41,7 @@ fun SettingsScreen(
     initialPage: String = "main",
     onUpdateSettings: (LauncherSettings) -> Unit,
     onTogglePinned: (String) -> Unit,
+    onClearPinned: () -> Unit = {},
     onSwapDockSlot: (Int, String) -> Unit,
     onRequestWeatherGps: () -> Unit,
     onRequestNotificationAccess: () -> Unit,
@@ -221,6 +222,30 @@ fun SettingsScreen(
                 fontFamily = fontFamily,
                 modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
             )
+            if (pinnedPackages.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${pinnedPackages.size} fijadas (máx. 6 visibles en inicio)",
+                        color = mutedColor,
+                        fontSize = 12.sp,
+                        fontFamily = fontFamily
+                    )
+                    Text(
+                        text = "Quitar todas",
+                        color = fgColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = fontFamily,
+                        modifier = Modifier
+                            .clickable(onClick = onClearPinned)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
             LazyColumn(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
                 if (filteredPickerApps.isEmpty()) {
                     item(key = "pinned_empty") {

@@ -1830,7 +1830,7 @@ export function PhoneSimulator({
                               </button>
                             </div>
                             <div className="space-y-0.5">
-                              {pinnedApps.map((app) => (
+                              {pinnedApps.slice(0, 6).map((app) => (
                                 <button
                                   key={app.id}
                                   type="button"
@@ -1843,6 +1843,15 @@ export function PhoneSimulator({
                                   </span>
                                 </button>
                               ))}
+                              {pinnedApps.length > 6 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPhoneSubView('edit-pinned')}
+                                  className={`px-2 pt-1 text-[11px] hover:underline ${themeClasses.muted}`}
+                                >
+                                  +{pinnedApps.length - 6} más · Editar
+                                </button>
+                              )}
                             </div>
                           </div>
 

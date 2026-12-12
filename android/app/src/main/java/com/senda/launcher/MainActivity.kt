@@ -150,6 +150,18 @@ class MainActivity : ComponentActivity() {
             handleIncomingShortcutIntent(intent)
         } catch (_: Throwable) {
         }
+        try {
+            if (appsState.isNotEmpty() &&
+                pinnedState.size > 15 &&
+                pinnedState.size >= (appsState.size * 0.35).toInt()
+            ) {
+                val cleanPinned = prefs.defaultPinnedPackages()
+                pinnedState = cleanPinned
+                prefs.savePinnedPackages(cleanPinned)
+                reloadAppsList()
+            }
+        } catch (_: Throwable) {
+        }
 
         try {
             if (settingsState.dockPackages.isEmpty() && settingsState.dockCount > 0 && appsState.isNotEmpty()) {
@@ -278,6 +290,11 @@ class MainActivity : ComponentActivity() {
                         val updated = if (pinnedState.contains(pkg)) pinnedState - pkg else pinnedState + pkg
                         pinnedState = updated
                         prefs.savePinnedPackages(updated)
+                        reloadAppsList()
+                    },
+                    onClearPinned = {
+                        pinnedState = emptySet()
+                        prefs.savePinnedPackages(emptySet())
                         reloadAppsList()
                     },
                     onSwapDockSlot = { slotIndex, newPkg ->

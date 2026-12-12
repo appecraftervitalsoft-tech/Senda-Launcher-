@@ -816,7 +816,8 @@ fun LauncherScreen(
                                                 .padding(vertical = 8.dp)
                                         )
                                     } else {
-                                        pinnedApps.forEach { app ->
+                                        val homePinnedApps = pinnedApps.take(6)
+                                        homePinnedApps.forEach { app ->
                                             AppRow(
                                                 app = app,
                                                 itemSp = itemSp,
@@ -828,6 +829,17 @@ fun LauncherScreen(
                                                 loadIcon = loadIcon,
                                                 compact = true,
                                                 onClick = { onLaunchApp(app.packageName) }
+                                            )
+                                        }
+                                        if (pinnedApps.size > homePinnedApps.size) {
+                                            Text(
+                                                text = "+${pinnedApps.size - homePinnedApps.size} más · Editar",
+                                                color = mutedColor,
+                                                fontSize = 11.sp,
+                                                fontFamily = fontFamily,
+                                                modifier = Modifier
+                                                    .clickable { onOpenSettings("pinned") }
+                                                    .padding(top = 4.dp, bottom = 2.dp)
                                             )
                                         }
                                     }
