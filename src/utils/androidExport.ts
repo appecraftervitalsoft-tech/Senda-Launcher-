@@ -5224,7 +5224,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
-import androidx.core.app.ActivityCompat
 import ${pkgId}.data.AppRepository
 import ${pkgId}.data.LauncherPrefs
 import ${pkgId}.data.WeatherRepository
@@ -5267,7 +5266,6 @@ class MainActivity : ComponentActivity() {
     private var deskDimmed by mutableStateOf(false)
 
     companion object {
-        private const val REQUEST_CODE_LOCATION = 401
         private const val STATE_DESK_MODE = "senda_desk_mode"
         private const val STATE_DESK_DIMMED = "senda_desk_dimmed"
     }
@@ -5276,6 +5274,23 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             try {
                 refreshPermissionStates()
+            } catch (_: Throwable) {
+            }
+        }
+
+    private val locationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            try {
+                locationPermissionGranted = granted || weatherRepository.hasLocationPermission()
+                if (locationPermissionGranted) {
+                    locationPermissionHint = null
+                    val updated = settingsState.copy(weatherCity = "")
+                    settingsState = updated
+                    prefs.saveSettings(updated)
+                    weatherRefreshKey++
+                } else {
+                    locationPermissionHint = "Android bloqueó el permiso de ubicación para Senda. Tocá abajo para activarlo en Ajustes."
+                }
             } catch (_: Throwable) {
             }
         }
@@ -5668,30 +5683,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        try {
-            if (requestCode == REQUEST_CODE_LOCATION) {
-                val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
-                locationPermissionGranted = granted || weatherRepository.hasLocationPermission()
-                if (locationPermissionGranted) {
-                    locationPermissionHint = null
-                    val updated = settingsState.copy(weatherCity = "")
-                    settingsState = updated
-                    prefs.saveSettings(updated)
-                    weatherRefreshKey++
-                } else {
-                    locationPermissionHint = "Android bloqueó el permiso de ubicación para Senda. Tocá abajo para activarlo en Ajustes."
-                }
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
     private fun requestWeatherLocationSafely() {
         if (weatherRepository.hasLocationPermission()) {
             locationPermissionGranted = true
@@ -5703,11 +5694,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         try {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION),
-                REQUEST_CODE_LOCATION
-            )
+            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
         } catch (_: Throwable) {
             locationPermissionHint = "No se pudo abrir el diálogo del sistema. Activá Ubicación desde Ajustes."
         }
