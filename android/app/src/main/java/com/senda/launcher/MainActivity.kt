@@ -151,14 +151,13 @@ class MainActivity : ComponentActivity() {
         } catch (_: Throwable) {
         }
         try {
-            if (appsState.isNotEmpty() &&
-                pinnedState.size > 15 &&
-                pinnedState.size >= (appsState.size * 0.35).toInt()
-            ) {
-                val cleanPinned = prefs.defaultPinnedPackages()
-                pinnedState = cleanPinned
-                prefs.savePinnedPackages(cleanPinned)
-                reloadAppsList()
+            if (!prefs.hasSanitizedPinnedV2()) {
+                if (pinnedState.size > 12) {
+                    pinnedState = emptySet()
+                    prefs.savePinnedPackages(emptySet())
+                    reloadAppsList()
+                }
+                prefs.markSanitizedPinnedV2()
             }
         } catch (_: Throwable) {
         }

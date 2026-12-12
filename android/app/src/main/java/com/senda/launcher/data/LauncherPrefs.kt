@@ -178,14 +178,14 @@ class LauncherPrefs(context: Context) {
         return arr.toString()
     }
 
-    fun defaultPinnedPackages(): Set<String> = setOf(
-        "com.google.android.dialer",
-        "com.whatsapp",
-        "notion.id",
-        "com.google.android.calendar",
-        "com.spotify.music",
-        "com.android.camera2"
-    )
+    fun hasSanitizedPinnedV2(): Boolean = safeBoolean("pinned_sanitized_v2", false)
+
+    fun markSanitizedPinnedV2() {
+        try {
+            prefs.edit().putBoolean("pinned_sanitized_v2", true).apply()
+        } catch (_: Throwable) {
+        }
+    }
 
     fun loadPinnedPackages(): Set<String> {
         val saved = try {
@@ -193,7 +193,7 @@ class LauncherPrefs(context: Context) {
         } catch (_: Throwable) {
             null
         }
-        return saved ?: defaultPinnedPackages()
+        return saved ?: emptySet()
     }
 
     fun savePinnedPackages(packages: Set<String>) {

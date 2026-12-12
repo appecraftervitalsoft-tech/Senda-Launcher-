@@ -773,7 +773,7 @@ fun LauncherScreen(
                         )
                     }
                 } else {
-                    // Fijadas + Recientes (2 columnas)
+                    // Fijadas (solo si hay apps fijadas) + Recientes
                     if (pinnedApps.isNotEmpty() || settings.showRecents) {
                         item(key = "pinned_and_recents") {
                             Row(
@@ -781,43 +781,32 @@ fun LauncherScreen(
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Fijadas",
-                                            color = mutedColor,
-                                            fontSize = 12.sp,
-                                            fontFamily = fontFamily
-                                        )
-                                        Text(
-                                            text = "Editar",
-                                            color = fgColor.copy(alpha = 0.8f),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            fontFamily = fontFamily,
-                                            modifier = Modifier
-                                                .clickable { onOpenSettings("pinned") }
-                                                .padding(horizontal = 4.dp, vertical = 2.dp)
-                                        )
-                                    }
+                                if (pinnedApps.isNotEmpty()) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Fijadas",
+                                                color = mutedColor,
+                                                fontSize = 12.sp,
+                                                fontFamily = fontFamily
+                                            )
+                                            Text(
+                                                text = "Editar",
+                                                color = fgColor.copy(alpha = 0.8f),
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                fontFamily = fontFamily,
+                                                modifier = Modifier
+                                                    .clickable { onOpenSettings("pinned") }
+                                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            )
+                                        }
 
-                                    if (pinnedApps.isEmpty()) {
-                                        Text(
-                                            text = "Toca Editar para fijar apps",
-                                            color = mutedColor,
-                                            fontSize = 13.sp,
-                                            fontFamily = fontFamily,
-                                            modifier = Modifier
-                                                .clickable { onOpenSettings("pinned") }
-                                                .padding(vertical = 8.dp)
-                                        )
-                                    } else {
-                                        val homePinnedApps = pinnedApps.take(6)
-                                        homePinnedApps.forEach { app ->
+                                        pinnedApps.take(6).forEach { app ->
                                             AppRow(
                                                 app = app,
                                                 itemSp = itemSp,
@@ -831,29 +820,35 @@ fun LauncherScreen(
                                                 onClick = { onLaunchApp(app.packageName) }
                                             )
                                         }
-                                        if (pinnedApps.size > homePinnedApps.size) {
-                                            Text(
-                                                text = "+${pinnedApps.size - homePinnedApps.size} más · Editar",
-                                                color = mutedColor,
-                                                fontSize = 11.sp,
-                                                fontFamily = fontFamily,
-                                                modifier = Modifier
-                                                    .clickable { onOpenSettings("pinned") }
-                                                    .padding(top = 4.dp, bottom = 2.dp)
-                                            )
-                                        }
                                     }
                                 }
 
                                 if (settings.showRecents) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Recientes",
-                                            color = mutedColor,
-                                            fontSize = 12.sp,
-                                            fontFamily = fontFamily,
-                                            modifier = Modifier.padding(bottom = 6.dp)
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Recientes",
+                                                color = mutedColor,
+                                                fontSize = 12.sp,
+                                                fontFamily = fontFamily
+                                            )
+                                            if (pinnedApps.isEmpty()) {
+                                                Text(
+                                                    text = "Fijar apps",
+                                                    color = fgColor.copy(alpha = 0.8f),
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontFamily = fontFamily,
+                                                    modifier = Modifier
+                                                        .clickable { onOpenSettings("pinned") }
+                                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
                                         val recentsToShow = recentApps.take(3)
                                         if (recentsToShow.isEmpty()) {
                                             Text(
@@ -885,6 +880,35 @@ fun LauncherScreen(
 
                             HorizontalDivider(
                                 modifier = Modifier.padding(vertical = 12.dp),
+                                color = mutedColor.copy(alpha = 0.18f)
+                            )
+                        }
+                    } else {
+                        item(key = "pin_apps_shortcut") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenSettings("pinned") }
+                                    .padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Fijadas",
+                                    color = mutedColor,
+                                    fontSize = 12.sp,
+                                    fontFamily = fontFamily
+                                )
+                                Text(
+                                    text = "Fijar apps",
+                                    color = fgColor.copy(alpha = 0.8f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = fontFamily
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 8.dp),
                                 color = mutedColor.copy(alpha = 0.18f)
                             )
                         }

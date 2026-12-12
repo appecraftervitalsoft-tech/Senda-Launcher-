@@ -1804,62 +1804,64 @@ export function PhoneSimulator({
                   </div>
                 ) : (
                   <>
-                    {/* Fijadas + Recientes (3) side by side */}
-                    {(pinnedApps.length > 0 || (config.showRecents && recentApps.length > 0)) && (
+                    {/* Fijadas (solo al fijar) + Recientes (3) */}
+                    {(pinnedApps.length > 0 || (config.showRecents && recentApps.length > 0)) ? (
                       <div>
                         <div
                           className={`grid gap-3 ${
-                            config.showRecents && recentApps.length > 0
+                            pinnedApps.length > 0 && config.showRecents && recentApps.length > 0
                               ? 'grid-cols-2'
                               : 'grid-cols-1'
                           }`}
                         >
-                          {/* Left: Fijadas (editable) */}
-                          <div>
-                            <div className={`px-2 pb-1 flex items-center justify-between text-[11px] font-medium ${themeClasses.muted}`}>
-                              <span className="inline-flex items-center gap-1">
-                                <Pin className="w-3 h-3" />
-                                <span>Fijadas</span>
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setPhoneSubView('edit-pinned')}
-                                className="hover:underline underline-offset-2"
-                              >
-                                Editar
-                              </button>
-                            </div>
-                            <div className="space-y-0.5">
-                              {pinnedApps.slice(0, 6).map((app) => (
-                                <button
-                                  key={app.id}
-                                  type="button"
-                                  onClick={() => handleOpenApp(app)}
-                                  className={`w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left ${themeClasses.hoverRow}`}
-                                >
-                                  {renderStyledIcon(app, 'sm')}
-                                  <span className={`${fontMetrics.compact} truncate`}>
-                                    {app.name}
-                                  </span>
-                                </button>
-                              ))}
-                              {pinnedApps.length > 6 && (
+                          {/* Left: Fijadas (solo si hay apps fijadas) */}
+                          {pinnedApps.length > 0 && (
+                            <div>
+                              <div className={`px-2 pb-1 flex items-center justify-between text-[11px] font-medium ${themeClasses.muted}`}>
+                                <span className="inline-flex items-center gap-1">
+                                  <Pin className="w-3 h-3" />
+                                  <span>Fijadas</span>
+                                </span>
                                 <button
                                   type="button"
                                   onClick={() => setPhoneSubView('edit-pinned')}
-                                  className={`px-2 pt-1 text-[11px] hover:underline ${themeClasses.muted}`}
+                                  className="hover:underline underline-offset-2"
                                 >
-                                  +{pinnedApps.length - 6} más · Editar
+                                  Editar
                                 </button>
-                              )}
+                              </div>
+                              <div className="space-y-0.5">
+                                {pinnedApps.slice(0, 6).map((app) => (
+                                  <button
+                                    key={app.id}
+                                    type="button"
+                                    onClick={() => handleOpenApp(app)}
+                                    className={`w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left ${themeClasses.hoverRow}`}
+                                  >
+                                    {renderStyledIcon(app, 'sm')}
+                                    <span className={`${fontMetrics.compact} truncate`}>
+                                      {app.name}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
                             </div>
-                          </div>
+                          )}
 
                           {/* Right: 3 Recientes */}
                           {config.showRecents && recentApps.length > 0 && (
-                            <div className={`border-l pl-2.5 ${themeClasses.subtleBorder}`}>
-                              <div className={`px-1 pb-1 text-[11px] font-medium ${themeClasses.muted}`}>
-                                Recientes
+                            <div className={pinnedApps.length > 0 ? `border-l pl-2.5 ${themeClasses.subtleBorder}` : ''}>
+                              <div className={`px-1 pb-1 flex items-center justify-between text-[11px] font-medium ${themeClasses.muted}`}>
+                                <span>Recientes</span>
+                                {pinnedApps.length === 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPhoneSubView('edit-pinned')}
+                                    className="hover:underline underline-offset-2"
+                                  >
+                                    Fijar apps
+                                  </button>
+                                )}
                               </div>
                               <div className="space-y-0.5">
                                 {recentApps.map((app) => (
@@ -1880,6 +1882,17 @@ export function PhoneSimulator({
                           )}
                         </div>
                         <div className={`mx-2 mt-2.5 border-b ${themeClasses.subtleBorder}`} />
+                      </div>
+                    ) : (
+                      <div className={`mx-2 pb-2 border-b ${themeClasses.subtleBorder} flex items-center justify-between text-[11px] ${themeClasses.muted}`}>
+                        <span>Fijadas</span>
+                        <button
+                          type="button"
+                          onClick={() => setPhoneSubView('edit-pinned')}
+                          className="font-medium hover:underline underline-offset-2"
+                        >
+                          Fijar apps
+                        </button>
                       </div>
                     )}
 
