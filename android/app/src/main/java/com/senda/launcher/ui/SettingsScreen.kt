@@ -38,8 +38,6 @@ fun SettingsScreen(
     locationPermissionGranted: Boolean,
     locationPermissionHint: String? = null,
     isDefaultLauncher: Boolean,
-    biometricAvailable: Boolean,
-    overlayPermissionGranted: Boolean,
     initialPage: String = "main",
     onUpdateSettings: (LauncherSettings) -> Unit,
     onTogglePinned: (String) -> Unit,
@@ -49,10 +47,10 @@ fun SettingsScreen(
     onOpenRestrictedSettings: () -> Unit,
     onOpenDefaultHomeSettings: () -> Unit,
     onOpenSecuritySettings: () -> Unit,
-    onOpenOverlaySettings: () -> Unit,
+    onOpenDreamSettings: () -> Unit = {},
+    onOpenDeskMode: () -> Unit = {},
     onAddWebShortcut: (String, String) -> Unit,
     onRemoveWebShortcut: (String) -> Unit,
-    onTestLock: () -> Unit,
     onClose: () -> Unit
 ) {
     var page by remember(initialPage) { mutableStateOf(initialPage) }
@@ -749,83 +747,49 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
 
-                OptionSectionTitle("Pantalla de bloqueo y huella", mutedColor, fontFamily)
-                SettingsSwitchRow(
-                    title = "Pantalla de bloqueo de Senda",
-                    checked = settings.lockScreenEnabled,
+                OptionSectionTitle("Estación Reloj + Clima y salvapantallas", mutedColor, fontFamily)
+                SettingsActionRow(
+                    title = "Abrir estación Reloj + Clima (horizontal)",
+                    value = "Mesa",
                     fgColor = fgColor,
-                    surfaceColor = surfaceColor,
                     mutedColor = mutedColor,
                     fontFamily = fontFamily,
-                    onCheckedChange = { enabled ->
-                        onUpdateSettings(settings.copy(lockScreenEnabled = enabled))
-                    }
+                    onClick = onOpenDeskMode
                 )
-                if (settings.lockScreenEnabled) {
-                    OptionSectionTitle("Estilo del reloj de bloqueo", mutedColor, fontFamily)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LockClockStyleMode.entries.forEach { style ->
-                            ChoiceChip(
-                                label = style.labelEs,
-                                selected = settings.lockClockStyle == style,
-                                fgColor = fgColor,
-                                surfaceColor = surfaceColor,
-                                mutedColor = mutedColor,
-                                fontFamily = fontFamily,
-                                modifier = Modifier.weight(1f),
-                                onClick = { onUpdateSettings(settings.copy(lockClockStyle = style)) }
-                            )
-                        }
-                    }
+                SettingsActionRow(
+                    title = "Salvapantallas de Android (Reloj + Clima)",
+                    value = "Configurar",
+                    fgColor = fgColor,
+                    mutedColor = mutedColor,
+                    fontFamily = fontFamily,
+                    onClick = onOpenDreamSettings
+                )
+                Text(
+                    text = "Podés entrar a Reloj + Clima desde el ícono de estación en Inicio o configurarlo como salvapantallas oficial de Android al cargar/bloquear.",
+                    color = mutedColor,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    fontFamily = fontFamily
+                )
 
-                    SettingsSwitchRow(
-                        title = "Desbloqueo por huella",
-                        subtitle = if (!biometricAvailable) "Configurar primero en ajustes del sistema" else null,
-                        checked = biometricAvailable && settings.fingerprintUnlock,
-                        fgColor = fgColor,
-                        surfaceColor = surfaceColor,
-                        mutedColor = mutedColor,
-                        fontFamily = fontFamily,
-                        onCheckedChange = { enabled ->
-                            if (!biometricAvailable) {
-                                onOpenSecuritySettings()
-                            } else {
-                                onUpdateSettings(settings.copy(fingerprintUnlock = enabled))
-                            }
-                        }
-                    )
-                    SettingsActionRow(
-                        title = "Mostrar sobre otras apps (evita bloqueo de Motorola al salir de apps)",
-                        value = if (overlayPermissionGranted) "Activo" else "Permitir",
-                        fgColor = fgColor,
-                        mutedColor = mutedColor,
-                        fontFamily = fontFamily,
-                        onClick = onOpenOverlaySettings
-                    )
-                    SettingsActionRow(
-                        title = "Seguridad del sistema (huella o bloqueo nativo)",
-                        value = "Ajustes",
-                        fgColor = fgColor,
-                        mutedColor = mutedColor,
-                        fontFamily = fontFamily,
-                        onClick = onOpenSecuritySettings
-                    )
-                    SettingsActionRow(
-                        title = "Probar pantalla de bloqueo ahora",
-                        value = "Bloquear",
-                        fgColor = fgColor,
-                        mutedColor = mutedColor,
-                        fontFamily = fontFamily,
-                        onClick = onTestLock
-                    )
-                    Text(
-                        text = "Nota Android/Motorola: con pantalla apagada Senda deja activo el sensor lateral del sistema para desbloquear en 1 toque (verifica en Ajustes → Seguridad → Huella → 'Tocar para desbloquear'). Al encender la pantalla con botón, Senda ofrece Huella o Patrón; por regla de Android, si el patrón del sistema ya se activó, Android también validará el desbloqueo del sistema.",
-                        color = mutedColor,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        fontFamily = fontFamily
-                    )
-                }
+                HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
+
+                OptionSectionTitle("Seguridad y desbloqueo", mutedColor, fontFamily)
+                SettingsActionRow(
+                    title = "Seguridad del teléfono (huella, patrón o bloqueo)",
+                    value = "Ajustes",
+                    fgColor = fgColor,
+                    mutedColor = mutedColor,
+                    fontFamily = fontFamily,
+                    onClick = onOpenSecuritySettings
+                )
+                Text(
+                    text = "El bloqueo de pantalla y el desbloqueo por huella o patrón se gestionan directamente desde Android en un toque.",
+                    color = mutedColor,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    fontFamily = fontFamily
+                )
             }
         }
     }

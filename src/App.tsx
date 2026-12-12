@@ -51,8 +51,8 @@ const DEFAULT_CONFIG: LauncherConfig = {
   weatherSource: 'auto',
   weatherAppPackage: 'de.wetteronline.wetterapp',
   readingWarmth: 45,
-  lockScreenEnabled: true,
-  fingerprintUnlock: true,
+  lockScreenEnabled: false,
+  fingerprintUnlock: false,
   lockClockStyle: 'iphone',
   lockShowNotifications: true,
   lockShowQuickActions: true,
@@ -152,7 +152,6 @@ export default function App() {
   });
 
   const [editingAppId, setEditingAppId] = useState<string | null>(null);
-  const [isLocked, setIsLocked] = useState(false);
   const [previousTheme, setPreviousTheme] = useState<'amoled' | 'paper' | 'slate'>('amoled');
 
   useEffect(() => {
@@ -266,15 +265,7 @@ export default function App() {
     if (next.theme !== 'ereader') {
       setPreviousTheme(next.theme);
     }
-    if (!next.lockScreenEnabled && isLocked) {
-      setIsLocked(false);
-    }
     setConfig(next);
-  };
-
-  const handleToggleLock = () => {
-    if (!config.lockScreenEnabled && !isLocked) return;
-    setIsLocked((prev) => !prev);
   };
 
   const handleQuickToggleEReader = () => {
@@ -290,7 +281,6 @@ export default function App() {
     setApps(createInitialApps());
     setConfig(DEFAULT_CONFIG);
     setEditingAppId(null);
-    setIsLocked(false);
   };
 
   const handleDownloadZip = () => {
@@ -405,8 +395,6 @@ export default function App() {
               <div className="bg-white border border-zinc-200 rounded-2xl p-6">
                 <StudioConfigPanel
                   config={config}
-                  isLocked={isLocked}
-                  onToggleLock={handleToggleLock}
                   onChangeConfig={handleChangeConfig}
                   onAddQuickApp={handleAddQuickApp}
                   onResetAll={handleResetAll}
@@ -419,8 +407,6 @@ export default function App() {
               <PhoneSimulator
                 apps={apps}
                 config={config}
-                isLocked={isLocked}
-                onToggleLock={handleToggleLock}
                 onQuickToggleEReader={handleQuickToggleEReader}
                 onChangeConfig={handleChangeConfig}
                 onTogglePin={handleTogglePin}

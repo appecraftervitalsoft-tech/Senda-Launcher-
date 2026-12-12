@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Lock, Plus, RotateCcw, Unlock } from 'lucide-react';
+import { Plus, RotateCcw } from 'lucide-react';
 import type {
   ClockScaleOption,
   DisplayMode,
@@ -7,13 +7,10 @@ import type {
   IconStyleOption,
   LauncherConfig,
   LauncherTheme,
-  LockClockStyle,
 } from '../types/launcher';
 
 interface StudioConfigPanelProps {
   config: LauncherConfig;
-  isLocked: boolean;
-  onToggleLock: () => void;
   onChangeConfig: (next: LauncherConfig) => void;
   onAddQuickApp: (name: string, packageName: string) => void;
   onResetAll: () => void;
@@ -21,8 +18,6 @@ interface StudioConfigPanelProps {
 
 export function StudioConfigPanel({
   config,
-  isLocked,
-  onToggleLock,
   onChangeConfig,
   onAddQuickApp,
   onResetAll,
@@ -80,13 +75,6 @@ export function StudioConfigPanel({
     { count: 3, label: '3 apps' },
     { count: 4, label: '4 apps' },
     { count: 5, label: '5 apps' },
-  ];
-
-  const lockStyles: { id: LockClockStyle; label: string }[] = [
-    { id: 'iphone', label: 'iPhone' },
-    { id: 'minimal', label: 'Minimal' },
-    { id: 'editorial', label: 'Editorial' },
-    { id: 'compact', label: 'Compacto' },
   ];
 
   return (
@@ -191,7 +179,7 @@ export function StudioConfigPanel({
         <div className="space-y-2">
           <div className="flex items-baseline justify-between">
             <h2 className="text-sm font-semibold text-zinc-900">Tamaño del reloj</h2>
-            <span className="text-xs text-zinc-500">Inicio y bloqueo</span>
+            <span className="text-xs text-zinc-500">Pantalla de inicio</span>
           </div>
           <div className="grid grid-cols-4 gap-1 p-1 bg-zinc-200/70 rounded-lg">
             {clockScales.map((c) => (
@@ -281,100 +269,15 @@ export function StudioConfigPanel({
         </div>
       </section>
 
-      {/* Lock Screen Configuration */}
-      <section className="space-y-3 border-t border-zinc-200 pt-5">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-zinc-900">Pantalla de bloqueo</h2>
-            <p className="text-xs text-zinc-500">Vista previa e-ink o minimalista</p>
-          </div>
-          <button
-            type="button"
-            onClick={onToggleLock}
-            disabled={!config.lockScreenEnabled && !isLocked}
-            className="inline-flex items-center gap-1.5 py-1.5 px-3 text-xs font-medium bg-zinc-900 text-white rounded-lg hover:bg-zinc-800 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
-          >
-            {isLocked ? (
-              <>
-                <Unlock className="w-3.5 h-3.5" />
-                <span>Desbloquear</span>
-              </>
-            ) : (
-              <>
-                <Lock className="w-3.5 h-3.5" />
-                <span>Probar bloqueo</span>
-              </>
-            )}
-          </button>
+      {/* Seguridad, desbloqueo y Estación Reloj + Clima */}
+      <section className="space-y-1.5 border-t border-zinc-200 pt-5">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold text-zinc-900">Seguridad y salvapantallas</h2>
+          <span className="text-xs text-zinc-500">Sistema Android</span>
         </div>
-
-        <ToggleRow
-          label="Activar pantalla de bloqueo"
-          hint="Muestra el bloqueo al pulsar encendido"
-          checked={config.lockScreenEnabled}
-          onChange={(v) => update('lockScreenEnabled', v)}
-        />
-
-        {config.lockScreenEnabled && (
-          <div className="space-y-3 pt-1">
-            <div className="space-y-1.5">
-              <span className="text-xs font-medium text-zinc-700">Estilo del reloj</span>
-              <div className="grid grid-cols-4 gap-1 p-1 bg-zinc-200/70 rounded-lg">
-                {lockStyles.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => update('lockClockStyle', s.id)}
-                    className={`py-1.5 px-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                      config.lockClockStyle === s.id
-                        ? 'bg-white text-zinc-900 shadow-sm'
-                        : 'text-zinc-600 hover:text-zinc-900'
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label
-                htmlFor="lock-message-input"
-                className="text-xs font-medium text-zinc-700"
-              >
-                Recordatorio en bloqueo
-              </label>
-              <input
-                id="lock-message-input"
-                type="text"
-                maxLength={60}
-                value={config.lockMessage}
-                onChange={(e) => update('lockMessage', e.target.value)}
-                placeholder="Ej. Menos pantalla, más foco"
-                className="w-full px-3 py-1.5 text-xs bg-white border border-zinc-200 rounded-lg outline-none focus:border-zinc-900 transition-colors"
-              />
-            </div>
-
-            <ToggleRow
-              label="Desbloqueo por huella"
-              hint="Usa el lector biométrico de Android al desbloquear"
-              checked={config.fingerprintUnlock}
-              onChange={(v) => update('fingerprintUnlock', v)}
-            />
-            <ToggleRow
-              label="Resumen de avisos"
-              hint="Muestra alertas en texto limpio sin iconos"
-              checked={config.lockShowNotifications}
-              onChange={(v) => update('lockShowNotifications', v)}
-            />
-            <ToggleRow
-              label="Accesos rápidos inferiores"
-              hint="Teléfono y Cámara desde el bloqueo"
-              checked={config.lockShowQuickActions}
-              onChange={(v) => update('lockShowQuickActions', v)}
-            />
-          </div>
-        )}
+        <p className="text-xs text-zinc-500 leading-relaxed">
+          El bloqueo y la huella quedan 100% a cargo de Android para desbloquear en un toque. En el celular tenés acceso directo a la estación horizontal Reloj + Clima (con atenuación) y podés elegir Senda como salvapantallas oficial de Android.
+        </p>
       </section>
 
       {/* Behavior toggles */}

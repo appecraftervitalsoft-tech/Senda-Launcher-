@@ -129,11 +129,8 @@ export function generateAndroidProjectFiles(
     <!-- Clima minimalista en pantalla -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <!-- Desbloqueo por huella -->
-    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
-    <!-- Evita que el sistema bloquee abrir la pantalla de bloqueo al apagar desde otras apps -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Abrir reloj y alarmas del sistema al tocar la hora -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
     <application
         android:allowBackup="false"
@@ -180,6 +177,17 @@ export function generateAndroidProjectFiles(
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".service.SendaDreamService"
+            android:exported="true"
+            android:label="Reloj + Clima (${safeXmlTitle})"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </service>
     </application>
@@ -303,7 +311,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
-    implementation("androidx.biometric:biometric:1.1.0")
 }
 `;
 
@@ -439,8 +446,8 @@ data class LauncherSettings(
     val showRecents: Boolean = ${config.showRecents},
     val showNotificationsPanel: Boolean = ${config.showNotificationsPanel},
     val focusMode: Boolean = ${config.focusMode},
-    val lockScreenEnabled: Boolean = ${config.lockScreenEnabled},
-    val fingerprintUnlock: Boolean = ${config.fingerprintUnlock},
+    val lockScreenEnabled: Boolean = false,
+    val fingerprintUnlock: Boolean = false,
     val lockClockStyle: LockClockStyleMode = ${kotlinLockClockEnum},
     val showWeather: Boolean = ${config.showWeather},
     val weatherBesideClock: Boolean = ${config.weatherBesideClock},
@@ -531,6 +538,379 @@ object AutoCategorizer {
         }
 
         return AppCategory.UTILIDADES to "General"
+    }
+}
+`;
+
+  const sendaDreamServiceKt = `package ${pkgId}.service
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.service.dreams.DreamService
+import android.text.format.DateFormat
+import android.util.TypedValue
+import android.view.View
+import ${pkgId}.data.LauncherPrefs
+import ${pkgId}.model.LauncherSettings
+import ${pkgId}.model.LauncherThemeMode
+import ${pkgId}.model.WeatherInfo
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+class SendaDreamService : DreamService() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var dreamView: DreamClockWeatherView? = null
+    private lateinit var prefs: LauncherPrefs
+    private var currentSettings = LauncherSettings()
+    private var cachedWeather: WeatherInfo? = null
+    private var tickCount = 0
+
+    private val tickRunnable = object : Runnable {
+        override fun run() {
+            tickCount++
+            try {
+                currentSettings = prefs.loadSettings()
+                cachedWeather = prefs.loadCachedWeather()
+            } catch (_: Throwable) {
+            }
+            dreamView?.updateState(currentSettings, cachedWeather, tickCount)
+            handler.postDelayed(this, 15_000L)
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        isInteractive = false
+        isFullscreen = true
+        isScreenBright = false
+
+        prefs = LauncherPrefs(this)
+        try {
+            currentSettings = prefs.loadSettings()
+            cachedWeather = prefs.loadCachedWeather()
+        } catch (_: Throwable) {
+        }
+
+        val view = DreamClockWeatherView(this).apply {
+            updateState(currentSettings, cachedWeather, tickCount)
+        }
+        dreamView = view
+        setContentView(view)
+    }
+
+    override fun onDreamingStarted() {
+        super.onDreamingStarted()
+        handler.removeCallbacks(tickRunnable)
+        handler.post(tickRunnable)
+    }
+
+    override fun onDreamingStopped() {
+        handler.removeCallbacks(tickRunnable)
+        super.onDreamingStopped()
+    }
+
+    override fun onDetachedFromWindow() {
+        handler.removeCallbacks(tickRunnable)
+        dreamView = null
+        super.onDetachedFromWindow()
+    }
+
+    private class DreamClockWeatherView(context: Context) : View(context) {
+        private var settings = LauncherSettings()
+        private var weather: WeatherInfo? = null
+        private var step = 0
+
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        fun updateState(nextSettings: LauncherSettings, nextWeather: WeatherInfo?, tick: Int) {
+            settings = nextSettings
+            weather = nextWeather
+            step = tick
+            invalidate()
+        }
+
+        private fun dp(value: Float): Float =
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics)
+
+        private fun sp(value: Float): Float =
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+
+            val (bgColor, fgColor, mutedColor) = when (settings.theme) {
+                LauncherThemeMode.CLARO -> Triple(0xFFF7F7F3.toInt(), 0xFF18181B.toInt(), 0xFF71717A.toInt())
+                LauncherThemeMode.PIZARRA -> Triple(0xFF111317.toInt(), 0xFFF4F4F5.toInt(), 0xFF94A3B8.toInt())
+                LauncherThemeMode.EREADER -> Triple(0xFFF0EEE6.toInt(), 0xFF1D1C18.toInt(), 0xFF5C584C.toInt())
+                LauncherThemeMode.AMOLED -> Triple(0xFF000000.toInt(), 0xFFE4E4E7.toInt(), 0xFF71717A.toInt())
+            }
+            val typeface = if (settings.theme == LauncherThemeMode.EREADER) Typeface.SERIF else Typeface.SANS_SERIF
+            val lightTypeface = Typeface.create(typeface, Typeface.NORMAL)
+
+            bgPaint.color = bgColor
+            canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+            val driftX = ((step % 5) - 2) * dp(4f)
+            val driftY = (((step / 5) % 3) - 1) * dp(4f)
+            canvas.save()
+            canvas.translate(driftX, driftY)
+
+            val now = Date()
+            val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "hh:mm a"
+            val timeText = runCatching { SimpleDateFormat(pattern, Locale.getDefault()).format(now) }.getOrDefault("--:--")
+            val dateText = runCatching {
+                SimpleDateFormat("EEEE, d MMMM", Locale("es")).format(now).replaceFirstChar { it.uppercase() }
+            }.getOrDefault("")
+
+            val wx = weather
+            val tempValue = wx?.let {
+                if (settings.weatherFahrenheit) (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt() else it.tempCelsius
+            }
+            val tempUnit = if (settings.weatherFahrenheit) "°F" else "°C"
+
+            val isHorizontal = w > h
+
+            if (isHorizontal) {
+                val leftCenterX = w * 0.27f
+                val centerY = h * 0.50f
+
+                textPaint.typeface = lightTypeface
+                textPaint.color = fgColor
+                textPaint.alpha = 225
+                textPaint.textAlign = Paint.Align.CENTER
+                textPaint.textSize = min(sp(84f), h * 0.25f)
+                canvas.drawText(timeText, leftCenterX, centerY + dp(8f), textPaint)
+
+                textPaint.color = mutedColor
+                textPaint.alpha = 215
+                textPaint.textSize = sp(16f)
+                canvas.drawText(dateText, leftCenterX, centerY + dp(40f), textPaint)
+
+                dividerPaint.color = mutedColor
+                dividerPaint.alpha = 55
+                dividerPaint.strokeWidth = dp(1f)
+                val divX = w * 0.50f
+                canvas.drawLine(divX, h * 0.20f, divX, h * 0.80f, dividerPaint)
+
+                val rightStartX = w * 0.56f
+                val iconSize = dp(60f)
+                iconPaint.color = fgColor
+                iconPaint.alpha = 215
+                drawWeatherGlyph(
+                    canvas = canvas,
+                    condition = wx?.condition.orEmpty(),
+                    left = rightStartX,
+                    top = centerY - dp(54f),
+                    size = iconSize
+                )
+
+                val infoX = rightStartX + iconSize + dp(18f)
+                textPaint.textAlign = Paint.Align.LEFT
+                textPaint.color = fgColor
+                textPaint.alpha = 225
+                textPaint.textSize = sp(42f)
+                val tempLabel = if (tempValue != null) "\$tempValue\$tempUnit" else "--°"
+                canvas.drawText(tempLabel, infoX, centerY - dp(16f), textPaint)
+
+                textPaint.color = fgColor
+                textPaint.alpha = 200
+                textPaint.textSize = sp(16f)
+                canvas.drawText(wx?.condition ?: "Sin datos recientes", infoX, centerY + dp(8f), textPaint)
+
+                if (wx != null && wx.city.isNotBlank()) {
+                    textPaint.color = mutedColor
+                    textPaint.alpha = 200
+                    textPaint.textSize = sp(13f)
+                    canvas.drawText(wx.city, infoX, centerY + dp(28f), textPaint)
+                }
+
+                val metricsY = centerY + dp(66f)
+                val feelsValue = wx?.feelsLikeCelsius?.let {
+                    if (settings.weatherFahrenheit) "\${(it * 9.0 / 5.0 + 32.0).roundToInt()}°" else "\$it°"
+                } ?: "—"
+                val humValue = wx?.humidityPercent?.let { "\$it%" } ?: "—"
+                val windValue = wx?.windKmh?.let { "\$it km/h" } ?: "—"
+                val colW = (w * 0.38f) / 3f
+
+                drawMetric(canvas, "Sensación", feelsValue, rightStartX, metricsY, fgColor, mutedColor, typeface)
+                drawMetric(canvas, "Humedad", humValue, rightStartX + colW, metricsY, fgColor, mutedColor, typeface)
+                drawMetric(canvas, "Viento", windValue, rightStartX + colW * 2f, metricsY, fgColor, mutedColor, typeface)
+            } else {
+                val cx = w * 0.50f
+                val cy = h * 0.43f
+
+                textPaint.typeface = lightTypeface
+                textPaint.color = fgColor
+                textPaint.alpha = 225
+                textPaint.textAlign = Paint.Align.CENTER
+                textPaint.textSize = min(sp(74f), w * 0.21f)
+                canvas.drawText(timeText, cx, cy, textPaint)
+
+                textPaint.color = mutedColor
+                textPaint.alpha = 210
+                textPaint.textSize = sp(15f)
+                canvas.drawText(dateText, cx, cy + dp(30f), textPaint)
+
+                val summary = if (wx != null && tempValue != null) {
+                    val cityPart = if (wx.city.isNotBlank()) " · \${wx.city}" else ""
+                    "\$tempValue\$tempUnit · \${wx.condition}\$cityPart"
+                } else {
+                    "Estación Reloj & Clima"
+                }
+                textPaint.color = fgColor
+                textPaint.alpha = 185
+                textPaint.textSize = sp(14f)
+                canvas.drawText(summary, cx, cy + dp(68f), textPaint)
+            }
+
+            textPaint.typeface = typeface
+            textPaint.textAlign = Paint.Align.CENTER
+            textPaint.color = mutedColor
+            textPaint.alpha = 120
+            textPaint.textSize = sp(11f)
+            canvas.drawText("Toca la pantalla para salir del salvapantallas", w * 0.50f, h - dp(24f), textPaint)
+
+            canvas.restore()
+        }
+
+        private fun drawMetric(
+            canvas: Canvas,
+            label: String,
+            value: String,
+            x: Float,
+            y: Float,
+            fgColor: Int,
+            mutedColor: Int,
+            typeface: Typeface
+        ) {
+            textPaint.typeface = typeface
+            textPaint.textAlign = Paint.Align.LEFT
+            textPaint.color = mutedColor
+            textPaint.alpha = 185
+            textPaint.textSize = sp(11f)
+            canvas.drawText(label, x, y, textPaint)
+
+            textPaint.color = fgColor
+            textPaint.alpha = 215
+            textPaint.textSize = sp(14f)
+            canvas.drawText(value, x, y + dp(18f), textPaint)
+        }
+
+        private fun drawWeatherGlyph(canvas: Canvas, condition: String, left: Float, top: Float, size: Float) {
+            val c = condition.lowercase(Locale.getDefault())
+            iconPaint.strokeWidth = (size * 0.068f).coerceIn(dp(2f), dp(5f))
+
+            fun drawCloud(offsetX: Float = 0f, offsetY: Float = 0f, scale: Float = 1f) {
+                val sx = size * scale
+                val sy = size * scale
+                fun px(x: Float) = left + offsetX + sx * x
+                fun py(y: Float) = top + offsetY + sy * y
+                val path = Path().apply {
+                    moveTo(px(0.27f), py(0.74f))
+                    lineTo(px(0.75f), py(0.74f))
+                    cubicTo(px(0.87f), py(0.74f), px(0.91f), py(0.62f), px(0.86f), py(0.53f))
+                    cubicTo(px(0.82f), py(0.45f), px(0.73f), py(0.43f), px(0.67f), py(0.45f))
+                    cubicTo(px(0.65f), py(0.28f), px(0.50f), py(0.21f), px(0.37f), py(0.28f))
+                    cubicTo(px(0.29f), py(0.32f), px(0.26f), py(0.40f), px(0.26f), py(0.47f))
+                    cubicTo(px(0.16f), py(0.48f), px(0.12f), py(0.58f), px(0.15f), py(0.67f))
+                    cubicTo(px(0.17f), py(0.72f), px(0.22f), py(0.74f), px(0.27f), py(0.74f))
+                    close()
+                }
+                canvas.drawPath(path, iconPaint)
+            }
+
+            when {
+                c.contains("tormenta") -> {
+                    drawCloud(size * 0.04f, -size * 0.06f, 0.88f)
+                    val bolt = Path().apply {
+                        moveTo(left + size * 0.52f, top + size * 0.58f)
+                        lineTo(left + size * 0.40f, top + size * 0.76f)
+                        lineTo(left + size * 0.56f, top + size * 0.76f)
+                        lineTo(left + size * 0.44f, top + size * 0.94f)
+                    }
+                    canvas.drawPath(bolt, iconPaint)
+                }
+                c.contains("lluvia") || c.contains("llovizna") -> {
+                    drawCloud(size * 0.04f, -size * 0.08f, 0.88f)
+                    canvas.drawLine(left + size * 0.34f, top + size * 0.68f, left + size * 0.28f, top + size * 0.88f, iconPaint)
+                    canvas.drawLine(left + size * 0.52f, top + size * 0.68f, left + size * 0.46f, top + size * 0.88f, iconPaint)
+                    canvas.drawLine(left + size * 0.70f, top + size * 0.68f, left + size * 0.64f, top + size * 0.88f, iconPaint)
+                }
+                c.contains("nieve") -> {
+                    val cx = left + size / 2f
+                    val cy = top + size / 2f
+                    val r = size * 0.34f
+                    canvas.drawLine(cx - r, cy, cx + r, cy, iconPaint)
+                    canvas.drawLine(cx, cy - r, cx, cy + r, iconPaint)
+                    canvas.drawLine(cx - r * 0.7f, cy - r * 0.7f, cx + r * 0.7f, cy + r * 0.7f, iconPaint)
+                    canvas.drawLine(cx - r * 0.7f, cy + r * 0.7f, cx + r * 0.7f, cy - r * 0.7f, iconPaint)
+                }
+                c.contains("niebla") -> {
+                    canvas.drawLine(left + size * 0.16f, top + size * 0.32f, left + size * 0.84f, top + size * 0.32f, iconPaint)
+                    canvas.drawLine(left + size * 0.24f, top + size * 0.52f, left + size * 0.76f, top + size * 0.52f, iconPaint)
+                    canvas.drawLine(left + size * 0.16f, top + size * 0.72f, left + size * 0.84f, top + size * 0.72f, iconPaint)
+                }
+                c.contains("algo nublado") || c.contains("parcial") -> {
+                    val sunCx = left + size * 0.69f
+                    val sunCy = top + size * 0.30f
+                    canvas.drawCircle(sunCx, sunCy, size * 0.14f, iconPaint)
+                    for (deg in listOf(-90.0, -45.0, 0.0, 45.0, 225.0)) {
+                        val rad = Math.toRadians(deg)
+                        val r1 = size * 0.21f
+                        val r2 = size * 0.27f
+                        canvas.drawLine(
+                            sunCx + (r1 * cos(rad)).toFloat(),
+                            sunCy + (r1 * sin(rad)).toFloat(),
+                            sunCx + (r2 * cos(rad)).toFloat(),
+                            sunCy + (r2 * sin(rad)).toFloat(),
+                            iconPaint
+                        )
+                    }
+                    drawCloud(size * 0.02f, size * 0.16f, 0.84f)
+                }
+                c.contains("nublado") -> {
+                    drawCloud(size * 0.02f, size * 0.05f, 0.96f)
+                }
+                else -> {
+                    val cx = left + size / 2f
+                    val cy = top + size / 2f
+                    canvas.drawCircle(cx, cy, size * 0.20f, iconPaint)
+                    for (i in 0 until 8) {
+                        val angle = Math.toRadians((i * 45).toDouble())
+                        val r1 = size * 0.30f
+                        val r2 = size * 0.41f
+                        canvas.drawLine(
+                            cx + (r1 * cos(angle)).toFloat(),
+                            cy + (r1 * sin(angle)).toFloat(),
+                            cx + (r2 * cos(angle)).toFloat(),
+                            cy + (r2 * sin(angle)).toFloat(),
+                            iconPaint
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 `;
@@ -947,8 +1327,8 @@ class LauncherPrefs(context: Context) {
             showRecents = safeBoolean("show_recents", defaults.showRecents),
             showNotificationsPanel = safeBoolean("show_notifications_panel", defaults.showNotificationsPanel),
             focusMode = safeBoolean("focus_mode", defaults.focusMode),
-            lockScreenEnabled = safeBoolean("lock_enabled", defaults.lockScreenEnabled),
-            fingerprintUnlock = safeBoolean("fingerprint_unlock", defaults.fingerprintUnlock),
+            lockScreenEnabled = false,
+            fingerprintUnlock = false,
             lockClockStyle = lockClockStyle,
             showWeather = safeBoolean("show_weather", defaults.showWeather),
             weatherBesideClock = safeBoolean("weather_beside_clock", defaults.weatherBesideClock),
@@ -1634,8 +2014,6 @@ fun SettingsScreen(
     locationPermissionGranted: Boolean,
     locationPermissionHint: String? = null,
     isDefaultLauncher: Boolean,
-    biometricAvailable: Boolean,
-    overlayPermissionGranted: Boolean,
     initialPage: String = "main",
     onUpdateSettings: (LauncherSettings) -> Unit,
     onTogglePinned: (String) -> Unit,
@@ -1645,10 +2023,10 @@ fun SettingsScreen(
     onOpenRestrictedSettings: () -> Unit,
     onOpenDefaultHomeSettings: () -> Unit,
     onOpenSecuritySettings: () -> Unit,
-    onOpenOverlaySettings: () -> Unit,
+    onOpenDreamSettings: () -> Unit = {},
+    onOpenDeskMode: () -> Unit = {},
     onAddWebShortcut: (String, String) -> Unit,
     onRemoveWebShortcut: (String) -> Unit,
-    onTestLock: () -> Unit,
     onClose: () -> Unit
 ) {
     var page by remember(initialPage) { mutableStateOf(initialPage) }
@@ -1823,7 +2201,7 @@ fun SettingsScreen(
                 if (filteredPickerApps.isEmpty()) {
                     item(key = "pinned_empty") {
                         Text(
-                            text = "Sin coincidencias para \"\$pickerQuery\"",
+                            text = "Sin coincidencias para \\"\$pickerQuery\\"",
                             color = mutedColor,
                             fontSize = 13.sp,
                             fontFamily = fontFamily,
@@ -2344,83 +2722,49 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
 
-                OptionSectionTitle("Pantalla de bloqueo y huella", mutedColor, fontFamily)
-                SettingsSwitchRow(
-                    title = "Pantalla de bloqueo de \${safeTitleKt}",
-                    checked = settings.lockScreenEnabled,
+                OptionSectionTitle("Estación Reloj + Clima y salvapantallas", mutedColor, fontFamily)
+                SettingsActionRow(
+                    title = "Abrir estación Reloj + Clima (horizontal)",
+                    value = "Mesa",
                     fgColor = fgColor,
-                    surfaceColor = surfaceColor,
                     mutedColor = mutedColor,
                     fontFamily = fontFamily,
-                    onCheckedChange = { enabled ->
-                        onUpdateSettings(settings.copy(lockScreenEnabled = enabled))
-                    }
+                    onClick = onOpenDeskMode
                 )
-                if (settings.lockScreenEnabled) {
-                    OptionSectionTitle("Estilo del reloj de bloqueo", mutedColor, fontFamily)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LockClockStyleMode.entries.forEach { style ->
-                            ChoiceChip(
-                                label = style.labelEs,
-                                selected = settings.lockClockStyle == style,
-                                fgColor = fgColor,
-                                surfaceColor = surfaceColor,
-                                mutedColor = mutedColor,
-                                fontFamily = fontFamily,
-                                modifier = Modifier.weight(1f),
-                                onClick = { onUpdateSettings(settings.copy(lockClockStyle = style)) }
-                            )
-                        }
-                    }
+                SettingsActionRow(
+                    title = "Salvapantallas de Android (Reloj + Clima)",
+                    value = "Configurar",
+                    fgColor = fgColor,
+                    mutedColor = mutedColor,
+                    fontFamily = fontFamily,
+                    onClick = onOpenDreamSettings
+                )
+                Text(
+                    text = "Podés entrar a Reloj + Clima desde el ícono de estación en Inicio o configurarlo como salvapantallas oficial de Android al cargar/bloquear.",
+                    color = mutedColor,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    fontFamily = fontFamily
+                )
 
-                    SettingsSwitchRow(
-                        title = "Desbloqueo por huella",
-                        subtitle = if (!biometricAvailable) "Configurar primero en ajustes del sistema" else null,
-                        checked = biometricAvailable && settings.fingerprintUnlock,
-                        fgColor = fgColor,
-                        surfaceColor = surfaceColor,
-                        mutedColor = mutedColor,
-                        fontFamily = fontFamily,
-                        onCheckedChange = { enabled ->
-                            if (!biometricAvailable) {
-                                onOpenSecuritySettings()
-                            } else {
-                                onUpdateSettings(settings.copy(fingerprintUnlock = enabled))
-                            }
-                        }
-                    )
-                    SettingsActionRow(
-                        title = "Mostrar sobre otras apps (evita bloqueo de Motorola al salir de apps)",
-                        value = if (overlayPermissionGranted) "Activo" else "Permitir",
-                        fgColor = fgColor,
-                        mutedColor = mutedColor,
-                        fontFamily = fontFamily,
-                        onClick = onOpenOverlaySettings
-                    )
-                    SettingsActionRow(
-                        title = "Seguridad del sistema (huella o bloqueo nativo)",
-                        value = "Ajustes",
-                        fgColor = fgColor,
-                        mutedColor = mutedColor,
-                        fontFamily = fontFamily,
-                        onClick = onOpenSecuritySettings
-                    )
-                    SettingsActionRow(
-                        title = "Probar pantalla de bloqueo ahora",
-                        value = "Bloquear",
-                        fgColor = fgColor,
-                        mutedColor = mutedColor,
-                        fontFamily = fontFamily,
-                        onClick = onTestLock
-                    )
-                    Text(
-                        text = "Nota Android/Motorola: con pantalla apagada \${safeTitleKt} deja activo el sensor lateral del sistema para desbloquear en 1 toque (verifica en Ajustes → Seguridad → Huella → 'Tocar para desbloquear'). Al encender la pantalla con botón, \${safeTitleKt} ofrece Huella o Patrón; por regla de Android, si el patrón del sistema ya se activó, Android también validará el desbloqueo del sistema.",
-                        color = mutedColor,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        fontFamily = fontFamily
-                    )
-                }
+                HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
+
+                OptionSectionTitle("Seguridad y desbloqueo", mutedColor, fontFamily)
+                SettingsActionRow(
+                    title = "Seguridad del teléfono (huella, patrón o bloqueo)",
+                    value = "Ajustes",
+                    fgColor = fgColor,
+                    mutedColor = mutedColor,
+                    fontFamily = fontFamily,
+                    onClick = onOpenSecuritySettings
+                )
+                Text(
+                    text = "El bloqueo de pantalla y el desbloqueo por huella o patrón se gestionan directamente desde Android en un toque.",
+                    color = mutedColor,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    fontFamily = fontFamily
+                )
             }
         }
     }
@@ -2666,21 +3010,25 @@ fun LauncherScreen(
     notifications: List<AppNotificationItem>,
     notificationPermissionGranted: Boolean,
     isDrawerOpen: Boolean,
+    isDeskMode: Boolean = false,
+    isDeskDimmed: Boolean = false,
     homeResetSignal: Int,
     clockTickMillis: Long = 0L,
     loadIcon: (String) -> ImageBitmap?,
     onDrawerOpenChange: (Boolean) -> Unit,
+    onToggleDeskMode: (Boolean) -> Unit = {},
+    onToggleDeskDim: () -> Unit = {},
     onOpenSettings: (String) -> Unit,
     onSwapDockSlot: (Int) -> Unit,
     onReorderDock: (List<String>) -> Unit,
     onUpdateSettings: (LauncherSettings) -> Unit,
+    onClockClick: () -> Unit = {},
     onWeatherClick: () -> Unit,
     onOpenNotification: (AppNotificationItem) -> Unit,
     onDismissNotification: (String) -> Unit,
     onClearNotifications: () -> Unit,
     onRequestNotificationAccess: () -> Unit,
     onOpenRestrictedSettings: () -> Unit,
-    onLockNow: () -> Unit,
     onLaunchApp: (String) -> Unit
 ) {
     val (bgColor, surfaceColor, fgColor, mutedColor) = when (settings.theme) {
@@ -2859,7 +3207,7 @@ fun LauncherScreen(
         }
         val tempUnit = if (settings.weatherFahrenheit) "°F" else "°C"
 
-        if (isLandscape && !isDrawerOpen) {
+        if ((isLandscape || isDeskMode) && !isDrawerOpen) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -2887,6 +3235,38 @@ fun LauncherScreen(
                     ) {
                         Box(
                             modifier = Modifier
+                                .background(if (isDeskDimmed) fgColor else surfaceColor, RoundedCornerShape(10.dp))
+                                .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                .clickable { onToggleDeskDim() }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = if (isDeskDimmed) "Brillo normal" else "Atenuar",
+                                color = if (isDeskDimmed) surfaceColor else fgColor,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = fontFamily
+                            )
+                        }
+                        if (isDeskMode) {
+                            Box(
+                                modifier = Modifier
+                                    .background(surfaceColor, RoundedCornerShape(10.dp))
+                                    .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                    .clickable { onToggleDeskMode(false) }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "Salir",
+                                    color = fgColor,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = fontFamily
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
                                 .background(surfaceColor, RoundedCornerShape(10.dp))
                                 .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
                                 .clickable { onDrawerOpenChange(true) }
@@ -2899,16 +3279,6 @@ fun LauncherScreen(
                                 fontWeight = FontWeight.Medium,
                                 fontFamily = fontFamily
                             )
-                        }
-                        if (settings.lockScreenEnabled) {
-                            Box(
-                                modifier = Modifier
-                                    .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-                                    .clickable(onClick = onLockNow)
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
-                            ) {
-                                Text(text = "Bloquear", color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
-                            }
                         }
                         Box(
                             modifier = Modifier
@@ -2926,7 +3296,8 @@ fun LauncherScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 24.dp),
+                        .padding(top = 24.dp)
+                        .graphicsLayer { alpha = if (isDeskDimmed) 0.45f else 1f },
                     horizontalArrangement = Arrangement.spacedBy(28.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -2945,7 +3316,8 @@ fun LauncherScreen(
                             letterSpacing = (-2.5).sp,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            modifier = Modifier.clickable(onClick = onClockClick)
                         )
                         Text(
                             text = dateLabel,
@@ -3141,15 +3513,15 @@ fun LauncherScreen(
                             modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (settings.lockScreenEnabled) {
-                                Box(
-                                    modifier = Modifier
-                                        .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-                                        .clickable(onClick = onLockNow)
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                                ) {
-                                    Text(text = "Bloquear", color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
-                                }
+                            Box(
+                                modifier = Modifier
+                                    .background(surfaceColor, RoundedCornerShape(10.dp))
+                                    .border(1.dp, mutedColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                    .clickable { onToggleDeskMode(true) }
+                                    .padding(8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                DeskStationIcon(tint = fgColor, size = 18.dp)
                             }
                             Box(
                                 modifier = Modifier
@@ -3179,7 +3551,8 @@ fun LauncherScreen(
                             fontWeight = FontWeight.Light,
                             letterSpacing = (-1.5).sp,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            modifier = Modifier.clickable(onClick = onClockClick)
                         )
                         Row(
                             modifier = Modifier
@@ -3230,7 +3603,8 @@ fun LauncherScreen(
                             lineHeight = (clockSp + 4).sp,
                             fontFamily = fontFamily,
                             fontWeight = FontWeight.Light,
-                            letterSpacing = (-1).sp
+                            letterSpacing = (-1).sp,
+                            modifier = Modifier.clickable(onClick = onClockClick)
                         )
                         Text(
                             text = dateLabel,
@@ -3270,15 +3644,18 @@ fun LauncherScreen(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (settings.lockScreenEnabled) {
-                            Box(
-                                modifier = Modifier
-                                    .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-                                    .clickable(onClick = onLockNow)
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text(text = "Bloquear", color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
-                            }
+                        Box(
+                            modifier = Modifier
+                                .background(surfaceColor, RoundedCornerShape(10.dp))
+                                .border(1.dp, mutedColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                .clickable { onToggleDeskMode(true) }
+                                .padding(8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            DeskStationIcon(
+                                tint = fgColor,
+                                size = 18.dp
+                            )
                         }
                         Box(
                             modifier = Modifier
@@ -4495,6 +4872,34 @@ private fun DrawerModePill(
 }
 
 @Composable
+private fun DeskStationIcon(
+    tint: Color,
+    size: Dp = 18.dp
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = (w * 0.11f).coerceAtLeast(1.6f)
+        val strokeStyle = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val frame = Path().apply {
+            moveTo(w * 0.14f, h * 0.24f)
+            lineTo(w * 0.86f, h * 0.24f)
+            lineTo(w * 0.86f, h * 0.72f)
+            lineTo(w * 0.14f, h * 0.72f)
+            close()
+        }
+        drawPath(path = frame, color = tint, style = strokeStyle)
+        drawLine(tint, Offset(w * 0.34f, h * 0.84f), Offset(w * 0.66f, h * 0.84f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.50f, h * 0.72f), Offset(w * 0.50f, h * 0.84f), stroke, StrokeCap.Round)
+        val cx = w * 0.36f
+        val cy = h * 0.48f
+        drawLine(tint, Offset(cx, cy), Offset(cx, cy - h * 0.12f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(cx, cy), Offset(cx + w * 0.09f, cy + h * 0.04f), stroke, StrokeCap.Round)
+        drawCircle(color = tint, radius = stroke * 1.15f, center = Offset(w * 0.66f, h * 0.45f), style = strokeStyle)
+    }
+}
+
+@Composable
 private fun SettingsGearIcon(
     tint: Color,
     size: Dp = 18.dp
@@ -4796,1023 +5201,30 @@ fun LauncherAppIcon(
 }
 `;
 
-  const lockScreenKt = `package ${pkgId}.ui
-
-import android.content.res.Configuration
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ${pkgId}.model.AppNotificationItem
-import ${pkgId}.model.ClockScaleMode
-import ${pkgId}.model.LauncherThemeMode
-import ${pkgId}.model.LockClockStyleMode
-import ${pkgId}.model.WeatherInfo
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
-
-@Composable
-fun LockScreen(
-    theme: LauncherThemeMode,
-    clockScale: ClockScaleMode,
-    lockClockStyle: LockClockStyleMode = ${kotlinLockClockEnum},
-    weather: WeatherInfo?,
-    showWeather: Boolean,
-    weatherFahrenheit: Boolean,
-    notifications: List<AppNotificationItem>,
-    notificationPermissionGranted: Boolean,
-    fingerprintEnabled: Boolean,
-    fingerprintHint: String?,
-    clockTickMillis: Long = 0L,
-    onOpenNotification: (AppNotificationItem) -> Unit,
-    onDismissNotification: (String) -> Unit = {},
-    onClearNotifications: () -> Unit = {},
-    onReplyNotification: (AppNotificationItem, String) -> Boolean = { _, _ -> false },
-    onRequestNotificationAccess: () -> Unit,
-    onFingerprintUnlock: () -> Unit,
-    onUnlock: () -> Unit,
-    onQuickDialer: () -> Unit,
-    onQuickCamera: () -> Unit
-) {
-    val (bgColor, surfaceColor, fgColor, mutedColor) = when (theme) {
-        LauncherThemeMode.CLARO -> listOf(Color(0xFFF7F7F3), Color(0xFFFFFFFF), Color(0xFF18181B), Color(0xFF71717A))
-        LauncherThemeMode.PIZARRA -> listOf(Color(0xFF111317), Color(0xFF1B1E24), Color(0xFFF4F4F5), Color(0xFF94A3B8))
-        LauncherThemeMode.EREADER -> listOf(Color(0xFFF0EEE6), Color(0xFFEAE6D9), Color(0xFF1D1C18), Color(0xFF5C584C))
-        LauncherThemeMode.AMOLED -> listOf(Color(0xFF000000), Color(0xFF0E0E10), Color(0xFFF4F4F5), Color(0xFF71717A))
-    }
-    val isEReader = theme == LauncherThemeMode.EREADER
-    val fontFamily = if (isEReader) FontFamily.Serif else FontFamily.SansSerif
-    val isCompact = lockClockStyle == LockClockStyleMode.COMPACTO
-    val isIphone = lockClockStyle == LockClockStyleMode.IPHONE
-    val isMinimal = lockClockStyle == LockClockStyleMode.MINIMAL
-    val isEditorial = lockClockStyle == LockClockStyleMode.EDITORIAL
-    val clockFont = if (isEditorial || isEReader) FontFamily.Serif else FontFamily.SansSerif
-    val warmthTint = Color(0xFFD99B3A).copy(alpha = if (isEReader) ${warmthAlpha}f else 0f)
-
-    val timeFormat = remember { SimpleDateFormat("${config.clock24h ? 'HH:mm' : 'hh:mm a'}", Locale.getDefault()) }
-    val dateFormat = remember { SimpleDateFormat("EEEE, d MMMM", Locale("es")) }
-    var currentTimeMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(clockTickMillis) {
-        currentTimeMillis = System.currentTimeMillis()
-    }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val nowMs = System.currentTimeMillis()
-            currentTimeMillis = nowMs
-            val msToNextMinute = 60_000L - (nowMs % 60_000L) + 50L
-            delay(msToNextMinute.coerceIn(500L, 60_100L))
-        }
-    }
-    val now = Date(currentTimeMillis)
-    var showAllNotifications by remember { mutableStateOf(false) }
-    var expandedNotifKey by remember { mutableStateOf<String?>(null) }
-    var replyingNotifKey by remember { mutableStateOf<String?>(null) }
-    var replyDraft by remember { mutableStateOf("") }
-    var replyStatusFeedback by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var swipeUpAccumulator by remember { mutableFloatStateOf(0f) }
-    val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
-    val timeText = runCatching { timeFormat.format(now) }.getOrDefault("--:--")
-    val dateText = runCatching { dateFormat.format(now).replaceFirstChar { it.uppercase() } }.getOrDefault("")
-    val coreTime = timeText.substringBefore(" ")
-    val amPmPart = timeText.substringAfter(" ", "").trim()
-    val hourPart = coreTime.substringBefore(":", coreTime)
-    val minutePart = coreTime.substringAfter(":", "")
-    val tempValue = weather?.let {
-        if (weatherFahrenheit) (it.tempCelsius * 9.0 / 5.0 + 32.0).roundToInt() else it.tempCelsius
-    }
-    val tempUnit = if (weatherFahrenheit) "°F" else "°C"
-    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(bgColor)
-            .pointerInput(fingerprintEnabled) {
-                detectVerticalDragGestures(
-                    onDragStart = { swipeUpAccumulator = 0f },
-                    onDragEnd = { swipeUpAccumulator = 0f },
-                    onDragCancel = { swipeUpAccumulator = 0f },
-                    onVerticalDrag = { _, dragAmount ->
-                        if (dragAmount < 0f) {
-                            swipeUpAccumulator += -dragAmount
-                            if (swipeUpAccumulator >= swipeThresholdPx) {
-                                swipeUpAccumulator = 0f
-                                if (fingerprintEnabled) onFingerprintUnlock() else onUnlock()
-                            }
-                        }
-                    }
-                )
-            }
-    ) {
-        val clockHeaderBlock: @Composable (Modifier) -> Unit = { headerModifier ->
-            Column(
-                modifier = headerModifier,
-                horizontalAlignment = if (isCompact) Alignment.Start else Alignment.CenterHorizontally
-            ) {
-                when {
-                    isIphone -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = dateText,
-                                color = mutedColor,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFamily = fontFamily
-                            )
-                            if (showWeather && weather != null && tempValue != null) {
-                                Text(
-                                    text = "·",
-                                    color = mutedColor,
-                                    fontSize = 15.sp,
-                                    fontFamily = fontFamily
-                                )
-                                WeatherStatusIcon(
-                                    condition = weather.condition,
-                                    tint = fgColor.copy(alpha = 0.82f),
-                                    size = 16.dp
-                                )
-                                Text(
-                                    text = "\$tempValue°",
-                                    color = mutedColor,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    fontFamily = fontFamily
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        BoxWithConstraints(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val condenseX = if (isLandscape) 0.74f else 0.68f
-                            val stretchY = if (isLandscape) 1.32f else 1.58f
-                            val charFactor = if (timeText.length > 5) 3.1f else 2.02f
-                            val maxFitSp = ((maxWidth.value * 0.94f) / charFactor).roundToInt().coerceAtLeast(52)
-                            val desiredSp = if (isLandscape) {
-                                (clockScale.iphoneLockSp * 0.68f).roundToInt()
-                            } else {
-                                clockScale.iphoneLockSp
-                            }
-                            val effectiveIphoneSp = minOf(desiredSp, maxFitSp).coerceIn(52, 188)
-                            val boxHeightDp = (effectiveIphoneSp * 0.84f * stretchY).dp
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(boxHeightDp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = timeText,
-                                    color = fgColor.copy(alpha = 0.90f),
-                                    fontSize = effectiveIphoneSp.sp,
-                                    lineHeight = effectiveIphoneSp.sp,
-                                    fontFamily = clockFont,
-                                    fontWeight = FontWeight.Light,
-                                    letterSpacing = (-3.5).sp,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier
-                                        .wrapContentWidth(unbounded = true)
-                                        .graphicsLayer(
-                                            scaleX = condenseX,
-                                            scaleY = stretchY
-                                        )
-                                )
-                            }
-                        }
-                    }
-
-                    isMinimal -> {
-                        val stackSp = if (isLandscape) {
-                            (clockScale.lockSp * 0.9f).roundToInt().coerceIn(48, 68)
-                        } else {
-                            (clockScale.lockSp + 26).coerceIn(66, 108)
-                        }
-                        val stackLineHeight = (stackSp * 0.88f).roundToInt()
-                        Text(
-                            text = dateText.uppercase(),
-                            color = mutedColor,
-                            fontSize = 11.sp,
-                            letterSpacing = 1.8.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = FontFamily.SansSerif
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = hourPart,
-                            color = fgColor,
-                            fontSize = stackSp.sp,
-                            lineHeight = stackLineHeight.sp,
-                            fontFamily = FontFamily.SansSerif,
-                            fontWeight = FontWeight.ExtraLight,
-                            letterSpacing = (-2).sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        if (minutePart.isNotEmpty()) {
-                            Text(
-                                text = minutePart,
-                                color = fgColor.copy(alpha = 0.72f),
-                                fontSize = stackSp.sp,
-                                lineHeight = stackLineHeight.sp,
-                                fontFamily = FontFamily.SansSerif,
-                                fontWeight = FontWeight.ExtraLight,
-                                letterSpacing = (-2).sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        if (amPmPart.isNotEmpty()) {
-                            Text(
-                                text = amPmPart.uppercase(),
-                                color = mutedColor,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.5.sp,
-                                fontFamily = FontFamily.SansSerif
-                            )
-                        }
-                        if (showWeather && weather != null && tempValue != null) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                WeatherStatusIcon(
-                                    condition = weather.condition,
-                                    tint = mutedColor,
-                                    size = 15.dp
-                                )
-                                Text(
-                                    text = "\$tempValue\$tempUnit · \${weather.condition}",
-                                    color = mutedColor,
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.SansSerif
-                                )
-                            }
-                        }
-                    }
-
-                    isEditorial -> {
-                        val editorialSp = if (isLandscape) {
-                            clockScale.lockSp.coerceAtMost(68)
-                        } else {
-                            (clockScale.lockSp + 12).coerceIn(58, 102)
-                        }
-                        Text(
-                            text = dateText.uppercase(),
-                            color = mutedColor,
-                            fontSize = 11.sp,
-                            letterSpacing = 2.0.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = FontFamily.Serif
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier
-                                .width(52.dp)
-                                .padding(vertical = 8.dp),
-                            color = mutedColor.copy(alpha = 0.4f)
-                        )
-                        Text(
-                            text = timeText,
-                            color = fgColor,
-                            fontSize = editorialSp.sp,
-                            lineHeight = (editorialSp + 4).sp,
-                            fontFamily = FontFamily.Serif,
-                            fontStyle = FontStyle.Italic,
-                            fontWeight = FontWeight.Normal,
-                            letterSpacing = (-1).sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        if (showWeather && weather != null && tempValue != null) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                WeatherStatusIcon(
-                                    condition = weather.condition,
-                                    tint = fgColor.copy(alpha = 0.85f),
-                                    size = 16.dp
-                                )
-                                Text(
-                                    text = "\$tempValue\$tempUnit — \${weather.condition} · \${weather.city}",
-                                    color = mutedColor,
-                                    fontSize = 13.sp,
-                                    fontStyle = FontStyle.Italic,
-                                    fontFamily = FontFamily.Serif
-                                )
-                            }
-                        }
-                    }
-
-                    else -> {
-                        val compactSp = (clockScale.lockSp - 18).coerceIn(30, 50)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = timeText,
-                                    color = fgColor,
-                                    fontSize = compactSp.sp,
-                                    lineHeight = (compactSp + 2).sp,
-                                    fontFamily = fontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = (-1).sp,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Text(
-                                    text = dateText,
-                                    color = mutedColor,
-                                    fontSize = 12.sp,
-                                    fontFamily = fontFamily,
-                                    modifier = Modifier.padding(top = 2.dp)
-                                )
-                            }
-                            if (showWeather && weather != null && tempValue != null) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    WeatherStatusIcon(
-                                        condition = weather.condition,
-                                        tint = fgColor.copy(alpha = 0.88f),
-                                        size = 24.dp
-                                    )
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = "\$tempValue\$tempUnit",
-                                            color = fgColor,
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontFamily = fontFamily
-                                        )
-                                        Text(
-                                            text = weather.condition,
-                                            color = mutedColor,
-                                            fontSize = 11.sp,
-                                            fontFamily = fontFamily,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                ${
-                  safeLockMessage.trim().length > 0
-                    ? `Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "${safeLockMessage}",
-                    color = mutedColor,
-                    fontSize = 12.sp,
-                    fontStyle = if (isEditorial) FontStyle.Italic else FontStyle.Normal,
-                    fontFamily = if (isEditorial) FontFamily.Serif else fontFamily,
-                    textAlign = if (isCompact) TextAlign.Start else TextAlign.Center
-                )`
-                    : ''
-                }
-            }
-        }
-
-        val notificationsBlock: @Composable (Modifier) -> Unit = { notifModifier ->
-            ${
-              config.lockShowNotifications
-                ? `Box(
-                modifier = notifModifier,
-                contentAlignment = Alignment.Center
-            ) {
-                if (!notificationPermissionGranted) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(surfaceColor)
-                            .border(1.dp, mutedColor.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
-                            .clickable(onClick = onRequestNotificationAccess)
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "Notificaciones en bloqueo",
-                            color = fgColor,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = fontFamily
-                        )
-                        Text(
-                            text = "Tocá para activar el acceso a notificaciones",
-                            color = mutedColor,
-                            fontSize = 13.sp,
-                            fontFamily = fontFamily
-                        )
-                    }
-                } else if (notifications.isEmpty()) {
-                    Text(
-                        text = "Sin notificaciones pendientes",
-                        color = mutedColor,
-                        fontSize = 13.sp,
-                        fontFamily = fontFamily,
-                        textAlign = TextAlign.Center
-                    )
-                } else {
-                    val visibleList = if (showAllNotifications) notifications else notifications.take(2)
-                    val remaining = (notifications.size - visibleList.size).coerceAtLeast(0)
-                    val isFeatured = notifications.size == 1
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Notificaciones · \${notifications.size}",
-                                color = mutedColor,
-                                fontSize = 12.sp,
-                                fontFamily = fontFamily
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (notifications.size > 2) {
-                                    Text(
-                                        text = if (showAllNotifications) "Ver menos" else "Ver todas",
-                                        color = fgColor.copy(alpha = 0.85f),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        fontFamily = fontFamily,
-                                        modifier = Modifier
-                                            .clickable { showAllNotifications = !showAllNotifications }
-                                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                                    )
-                                }
-                                Text(
-                                    text = "Limpiar",
-                                    color = mutedColor,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    fontFamily = fontFamily,
-                                    modifier = Modifier
-                                        .clickable {
-                                            expandedNotifKey = null
-                                            replyingNotifKey = null
-                                            onClearNotifications()
-                                        }
-                                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-
-                        visibleList.forEach { notif ->
-                            val timeLabel = remember(notif.postTime) {
-                                runCatching { timeFormat.format(Date(notif.postTime)) }.getOrDefault("")
-                            }
-                            val isExpanded = expandedNotifKey == notif.key
-                            val isReplying = replyingNotifKey == notif.key
-                            val canReply = notif.replyIntent != null && notif.replyRemoteInput != null
-                            val bodyText = notif.bigText.ifBlank { notif.text }
-                            val sentMsg = if (replyStatusFeedback?.first == notif.key) replyStatusFeedback?.second else null
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(surfaceColor)
-                                    .border(1.dp, mutedColor.copy(alpha = if (isExpanded) 0.38f else 0.2f), RoundedCornerShape(18.dp))
-                                    .clickable {
-                                        if (isExpanded) {
-                                            expandedNotifKey = null
-                                            if (isReplying) {
-                                                replyingNotifKey = null
-                                                replyDraft = ""
-                                            }
-                                        } else {
-                                            expandedNotifKey = notif.key
-                                        }
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(fgColor.copy(alpha = 0.1f))
-                                                .border(1.dp, mutedColor.copy(alpha = 0.22f), RoundedCornerShape(6.dp)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = notif.appLabel.take(1).uppercase(),
-                                                color = fgColor,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontFamily = fontFamily
-                                            )
-                                        }
-                                        Text(
-                                            text = notif.appLabel,
-                                            color = mutedColor,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            fontFamily = fontFamily,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            text = timeLabel,
-                                            color = mutedColor.copy(alpha = 0.85f),
-                                            fontSize = 12.sp,
-                                            fontFamily = fontFamily
-                                        )
-                                        Text(
-                                            text = if (isExpanded) "▴" else "▾",
-                                            color = mutedColor,
-                                            fontSize = 12.sp
-                                        )
-                                        Text(
-                                            text = "×",
-                                            color = mutedColor,
-                                            fontSize = 17.sp,
-                                            modifier = Modifier
-                                                .clickable {
-                                                    if (expandedNotifKey == notif.key) expandedNotifKey = null
-                                                    if (replyingNotifKey == notif.key) {
-                                                        replyingNotifKey = null
-                                                        replyDraft = ""
-                                                    }
-                                                    onDismissNotification(notif.key)
-                                                }
-                                                .padding(horizontal = 4.dp)
-                                        )
-                                    }
-                                }
-
-                                Text(
-                                    text = notif.title,
-                                    color = fgColor,
-                                    fontSize = if (isFeatured) 17.sp else 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = fontFamily,
-                                    maxLines = if (isExpanded) 3 else 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-
-                                if (bodyText.isNotEmpty()) {
-                                    Text(
-                                        text = bodyText,
-                                        color = fgColor.copy(alpha = 0.84f),
-                                        fontSize = if (isFeatured) 15.sp else 14.sp,
-                                        lineHeight = if (isFeatured) 21.sp else 20.sp,
-                                        fontFamily = fontFamily,
-                                        maxLines = if (isExpanded) 12 else if (isFeatured) 3 else 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                if (sentMsg != null) {
-                                    Text(
-                                        text = sentMsg,
-                                        color = fgColor.copy(alpha = 0.78f),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        fontFamily = fontFamily
-                                    )
-                                }
-
-                                if (isExpanded) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
-                                        color = mutedColor.copy(alpha = 0.16f)
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-                                                .clickable { onOpenNotification(notif) }
-                                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                        ) {
-                                            Text(
-                                                text = "Abrir",
-                                                color = fgColor,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                fontFamily = fontFamily
-                                            )
-                                        }
-                                        if (canReply) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(
-                                                        if (isReplying) fgColor else Color.Transparent,
-                                                        RoundedCornerShape(10.dp)
-                                                    )
-                                                    .border(1.dp, mutedColor.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
-                                                    .clickable {
-                                                        if (isReplying) {
-                                                            replyingNotifKey = null
-                                                            replyDraft = ""
-                                                        } else {
-                                                            replyingNotifKey = notif.key
-                                                            replyDraft = ""
-                                                        }
-                                                    }
-                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                                            ) {
-                                                Text(
-                                                    text = notif.replyActionLabel ?: "Responder",
-                                                    color = if (isReplying) surfaceColor else fgColor,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    fontFamily = fontFamily
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.weight(1f))
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .border(1.dp, mutedColor.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
-                                                .clickable {
-                                                    expandedNotifKey = null
-                                                    replyingNotifKey = null
-                                                    replyDraft = ""
-                                                    onDismissNotification(notif.key)
-                                                }
-                                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                        ) {
-                                            Text(
-                                                text = "Descartar",
-                                                color = mutedColor,
-                                                fontSize = 12.sp,
-                                                fontFamily = fontFamily
-                                            )
-                                        }
-                                    }
-
-                                    if (isReplying && canReply) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 6.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .background(bgColor.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                                                    .border(1.dp, mutedColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
-                                                    .padding(horizontal = 12.dp, vertical = 9.dp)
-                                            ) {
-                                                if (replyDraft.isEmpty()) {
-                                                    Text(
-                                                        text = "Escribir respuesta...",
-                                                        color = mutedColor,
-                                                        fontSize = 13.sp,
-                                                        fontFamily = fontFamily
-                                                    )
-                                                }
-                                                BasicTextField(
-                                                    value = replyDraft,
-                                                    onValueChange = { replyDraft = it },
-                                                    singleLine = true,
-                                                    textStyle = TextStyle(
-                                                        color = fgColor,
-                                                        fontSize = 13.sp,
-                                                        fontFamily = fontFamily
-                                                    ),
-                                                    cursorBrush = SolidColor(fgColor),
-                                                    modifier = Modifier.fillMaxWidth()
-                                                )
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(fgColor)
-                                                    .clickable {
-                                                        val ok = onReplyNotification(notif, replyDraft)
-                                                        if (ok) {
-                                                            replyStatusFeedback = notif.key to "✓ Respuesta enviada"
-                                                            replyDraft = ""
-                                                            replyingNotifKey = null
-                                                        } else {
-                                                            replyStatusFeedback = notif.key to "No se pudo enviar"
-                                                        }
-                                                    }
-                                                    .padding(horizontal = 14.dp, vertical = 9.dp)
-                                            ) {
-                                                Text(
-                                                    text = "Enviar",
-                                                    color = surfaceColor,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontFamily = fontFamily
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (!showAllNotifications && remaining > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(surfaceColor)
-                                    .border(1.dp, mutedColor.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
-                                    .clickable { showAllNotifications = true }
-                                    .padding(vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (remaining == 1) "+ 1 notificación más" else "+ \$remaining notificaciones más",
-                                    color = mutedColor,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    fontFamily = fontFamily
-                                )
-                            }
-                        }
-                    }
-                }
-            }`
-                : 'Spacer(modifier = notifModifier)'
-            }
-        }
-
-        val unlockFooterBlock: @Composable () -> Unit = {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                val hintText = when {
-                    !fingerprintHint.isNullOrBlank() -> fingerprintHint
-                    fingerprintEnabled -> "Pon el dedo en el sensor o pulsa Huella"
-                    else -> "Desliza hacia arriba o pulsa Desbloquear"
-                }
-                Text(
-                    text = hintText,
-                    color = mutedColor,
-                    fontSize = 12.sp,
-                    fontFamily = fontFamily,
-                    textAlign = TextAlign.Center,
-                    modifier = if (fingerprintEnabled) {
-                        Modifier
-                            .clickable(onClick = onFingerprintUnlock)
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    } else {
-                        Modifier
-                    }
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ${
-                      config.lockShowQuickActions
-                        ? `Text(
-                        text = "Teléfono",
-                        color = mutedColor,
-                        fontSize = 13.sp,
-                        fontFamily = fontFamily,
-                        modifier = Modifier.clickable(onClick = onQuickDialer).padding(12.dp)
-                    )`
-                        : 'Spacer(modifier = Modifier.width(64.dp))'
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .background(surfaceColor, RoundedCornerShape(18.dp))
-                            .border(1.dp, mutedColor.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-                            .clickable(onClick = if (fingerprintEnabled) onFingerprintUnlock else onUnlock)
-                            .padding(horizontal = 22.dp, vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (fingerprintEnabled) {
-                            FingerprintGlyph(tint = fgColor)
-                        }
-                        Text(
-                            text = if (fingerprintEnabled) "Huella · Desbloquear" else "Desbloquear",
-                            color = fgColor,
-                            fontSize = 13.sp,
-                            fontFamily = fontFamily
-                        )
-                    }
-
-                    ${
-                      config.lockShowQuickActions
-                        ? `Text(
-                        text = "Cámara",
-                        color = mutedColor,
-                        fontSize = 13.sp,
-                        fontFamily = fontFamily,
-                        modifier = Modifier.clickable(onClick = onQuickCamera).padding(12.dp)
-                    )`
-                        : 'Spacer(modifier = Modifier.width(64.dp))'
-                    }
-                }
-            }
-        }
-
-        if (isLandscape) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .systemBarsPadding()
-                    .padding(horizontal = 28.dp, vertical = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                clockHeaderBlock(Modifier.weight(0.45f))
-                Column(
-                    modifier = Modifier.weight(0.55f).fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    notificationsBlock(Modifier.weight(1f).fillMaxWidth().padding(bottom = 8.dp))
-                    unlockFooterBlock()
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .systemBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 24.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = if (isCompact) Alignment.Start else Alignment.CenterHorizontally
-            ) {
-                clockHeaderBlock(Modifier.fillMaxWidth().padding(top = 12.dp))
-                notificationsBlock(Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp))
-                unlockFooterBlock()
-            }
-        }
-
-        if (isEReader) {
-            Box(modifier = Modifier.fillMaxSize().background(warmthTint))
-        }
-    }
-}
-
-@Composable
-private fun FingerprintGlyph(tint: Color) {
-    Canvas(modifier = Modifier.size(22.dp)) {
-        val w = size.width
-        val h = size.height
-        val stroke = 2.2f
-        drawArc(
-            color = tint,
-            startAngle = 195f,
-            sweepAngle = 150f,
-            useCenter = false,
-            topLeft = Offset(w * 0.14f, h * 0.10f),
-            size = Size(w * 0.72f, h * 0.72f),
-            style = Stroke(width = stroke, cap = StrokeCap.Round)
-        )
-        drawArc(
-            color = tint,
-            startAngle = 185f,
-            sweepAngle = 175f,
-            useCenter = false,
-            topLeft = Offset(w * 0.27f, h * 0.24f),
-            size = Size(w * 0.46f, h * 0.46f),
-            style = Stroke(width = stroke, cap = StrokeCap.Round)
-        )
-        drawArc(
-            color = tint,
-            startAngle = 180f,
-            sweepAngle = 180f,
-            useCenter = false,
-            topLeft = Offset(w * 0.40f, h * 0.38f),
-            size = Size(w * 0.20f, h * 0.26f),
-            style = Stroke(width = stroke, cap = StrokeCap.Round)
-        )
-        drawLine(
-            color = tint,
-            start = Offset(w * 0.50f, h * 0.50f),
-            end = Offset(w * 0.50f, h * 0.88f),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round
-        )
-    }
-}
-`;
-
   const mainActivityKt = `package ${pkgId}
 
 import android.Manifest
 import android.app.ActivityOptions
-import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.PowerManager
-import android.provider.MediaStore
+import android.provider.AlarmClock
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
 import androidx.compose.runtime.*
 import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
-import androidx.fragment.app.FragmentActivity
 import ${pkgId}.data.AppRepository
 import ${pkgId}.data.LauncherPrefs
 import ${pkgId}.data.WeatherRepository
@@ -5824,53 +5236,16 @@ import ${pkgId}.model.WeatherInfo
 import ${pkgId}.model.WeatherSourceMode
 import ${pkgId}.service.NotificationStore
 import ${pkgId}.ui.LauncherScreen
-import ${pkgId}.ui.LockScreen
 import ${pkgId}.ui.SettingsScreen
+import kotlinx.coroutines.delay
 
-class MainActivity : FragmentActivity() {
+class MainActivity : ComponentActivity() {
 
     private lateinit var repository: AppRepository
     private lateinit var prefs: LauncherPrefs
     private lateinit var weatherRepository: WeatherRepository
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var activeBiometricPrompt: BiometricPrompt? = null
-    private var biometricPromptInFlight = false
-    private var biometricGeneration = 0
-    private var dismissKeyguardInFlight = false
-    private var sawSystemKeyguardLocked = false
-    private var suppressAutoBiometricOnce = false
     private var receiversRegistered = false
-    private var isResumedState = false
-    private var pendingPostUnlockAction: (() -> Unit)? = null
-    private var autoFingerprintRetries = 0
-    private val autoFingerprintRunnable = Runnable { triggerFingerprintIfReady() }
-    private val showLockOnScreenOnRunnable = Runnable {
-        if (!isLockedState || !settingsState.lockScreenEnabled) return@Runnable
-        val pm = getSystemService(PowerManager::class.java)
-        if (pm?.isInteractive == false) return@Runnable
-        if (sawSystemKeyguardLocked && !isSystemKeyguardLocked()) {
-            sawSystemKeyguardLocked = false
-            unlockScreen()
-            return@Runnable
-        }
-        configureShowWhenLocked(true)
-        if (!isResumedState || !hasWindowFocus()) {
-            try {
-                val showLock = Intent(this@MainActivity, MainActivity::class.java).apply {
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                            Intent.FLAG_ACTIVITY_NO_ANIMATION
-                    )
-                }
-                startActivity(showLock)
-            } catch (_: Throwable) {
-            }
-        }
-        scheduleFingerprintAutoStart(140L, resetRetries = true)
-    }
 
     private var appsState by mutableStateOf<List<InstalledApp>>(emptyList())
     private var settingsState by mutableStateOf(LauncherSettings())
@@ -5881,19 +5256,19 @@ class MainActivity : FragmentActivity() {
     private var notificationAccessGranted by mutableStateOf(false)
     private var locationPermissionGranted by mutableStateOf(false)
     private var isDefaultHomeGranted by mutableStateOf(false)
-    private var biometricAvailable by mutableStateOf(false)
-    private var overlayPermissionGranted by mutableStateOf(false)
     private var settingsPageState by mutableStateOf<String?>(null)
     private var drawerOpenState by mutableStateOf(false)
     private var homeResetSignal by mutableIntStateOf(0)
-    private var isLockedState by mutableStateOf(false)
-    private var lockErrorHint by mutableStateOf<String?>(null)
     private var locationPermissionHint by mutableStateOf<String?>(null)
     private var webShortcutsState by mutableStateOf<List<SavedWebShortcut>>(emptyList())
     private var clockTickMillis by mutableLongStateOf(System.currentTimeMillis())
+    private var deskModeActive by mutableStateOf(false)
+    private var deskDimmed by mutableStateOf(false)
 
     companion object {
         private const val REQUEST_CODE_LOCATION = 401
+        private const val STATE_DESK_MODE = "senda_desk_mode"
+        private const val STATE_DESK_DIMMED = "senda_desk_dimmed"
     }
 
     private val roleRequestLauncher =
@@ -5908,58 +5283,13 @@ class MainActivity : FragmentActivity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             try {
                 when (intent?.action) {
-                    Intent.ACTION_SCREEN_OFF -> {
-                        clockTickMillis = System.currentTimeMillis()
-                        suppressAutoBiometricOnce = false
-                        autoFingerprintRetries = 0
-                        mainHandler.removeCallbacks(autoFingerprintRunnable)
-                        mainHandler.removeCallbacks(showLockOnScreenOnRunnable)
-                        biometricGeneration++
-                        biometricPromptInFlight = false
-                        dismissKeyguardInFlight = false
-                        pendingPostUnlockAction = null
-                        activeBiometricPrompt?.cancelAuthentication()
-                        activeBiometricPrompt = null
-                        if (settingsState.lockScreenEnabled) {
-                            isLockedState = true
-                            sawSystemKeyguardLocked = isSystemKeyguardLocked()
-                            // Mantener el Keyguard del sistema sin ocluir con pantalla apagada para que el sensor lateral desbloquee al tocarlo
-                            configureShowWhenLocked(false)
-                            mainHandler.postDelayed({
-                                if (isLockedState && isSystemKeyguardLocked()) {
-                                    sawSystemKeyguardLocked = true
-                                }
-                            }, 450L)
-                        }
-                    }
-                    Intent.ACTION_SCREEN_ON -> {
-                        clockTickMillis = System.currentTimeMillis()
-                        suppressAutoBiometricOnce = false
-                        val kmLockedNow = isSystemKeyguardLocked()
-                        if (kmLockedNow) {
-                            sawSystemKeyguardLocked = true
-                        } else if (isLockedState && sawSystemKeyguardLocked) {
-                            sawSystemKeyguardLocked = false
-                            unlockScreen()
-                            return
-                        }
-                        if (settingsState.lockScreenEnabled && isLockedState) {
-                            mainHandler.removeCallbacks(showLockOnScreenOnRunnable)
-                            mainHandler.postDelayed(showLockOnScreenOnRunnable, 90L)
-                        }
-                    }
-                    Intent.ACTION_USER_PRESENT -> {
-                        clockTickMillis = System.currentTimeMillis()
-                        mainHandler.removeCallbacks(showLockOnScreenOnRunnable)
-                        sawSystemKeyguardLocked = false
-                        if (isLockedState) {
-                            unlockScreen()
-                        }
-                    }
                     Intent.ACTION_TIME_TICK,
                     Intent.ACTION_TIME_CHANGED,
                     Intent.ACTION_TIMEZONE_CHANGED -> {
                         clockTickMillis = System.currentTimeMillis()
+                    }
+                    Intent.ACTION_SCREEN_OFF -> {
+                        exitDeskMode()
                     }
                     else -> {
                         reloadAppsList()
@@ -5970,17 +5300,17 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean("is_locked", isLockedState)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            deskModeActive = savedInstanceState.getBoolean(STATE_DESK_MODE, false)
+            deskDimmed = savedInstanceState.getBoolean(STATE_DESK_DIMMED, false)
+        }
         try {
             enableEdgeToEdge()
         } catch (_: Throwable) {
         }
+        applyDeskWindowMode()
 
         repository = AppRepository(this)
         prefs = LauncherPrefs(this)
@@ -5992,12 +5322,6 @@ class MainActivity : FragmentActivity() {
             recentPackagesState = prefs.loadRecentPackages()
             weatherState = prefs.loadCachedWeather()
             webShortcutsState = prefs.loadWebShortcuts()
-        } catch (_: Throwable) {
-        }
-        val restoredLocked = savedInstanceState?.getBoolean("is_locked") == true && settingsState.lockScreenEnabled
-        isLockedState = restoredLocked
-        try {
-            configureShowWhenLocked(restoredLocked)
         } catch (_: Throwable) {
         }
         try {
@@ -6028,9 +5352,9 @@ class MainActivity : FragmentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    isLockedState && settingsState.lockScreenEnabled -> Unit
                     settingsPageState != null -> settingsPageState = null
                     drawerOpenState -> drawerOpenState = false
+                    deskModeActive -> exitDeskMode()
                 }
             }
         })
@@ -6043,22 +5367,20 @@ class MainActivity : FragmentActivity() {
                     addAction(Intent.ACTION_PACKAGE_CHANGED)
                     addDataScheme("package")
                 }
-                val screenFilter = IntentFilter().apply {
-                    addAction(Intent.ACTION_SCREEN_OFF)
-                    addAction(Intent.ACTION_SCREEN_ON)
-                    addAction(Intent.ACTION_USER_PRESENT)
+                val clockFilter = IntentFilter().apply {
                     addAction(Intent.ACTION_TIME_TICK)
                     addAction(Intent.ACTION_TIME_CHANGED)
                     addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                    addAction(Intent.ACTION_SCREEN_OFF)
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     registerReceiver(systemReceiver, pkgFilter, Context.RECEIVER_EXPORTED)
-                    registerReceiver(systemReceiver, screenFilter, Context.RECEIVER_EXPORTED)
+                    registerReceiver(systemReceiver, clockFilter, Context.RECEIVER_EXPORTED)
                 } else {
                     @Suppress("UnspecifiedRegisterReceiverFlag")
                     registerReceiver(systemReceiver, pkgFilter)
                     @Suppress("UnspecifiedRegisterReceiverFlag")
-                    registerReceiver(systemReceiver, screenFilter)
+                    registerReceiver(systemReceiver, clockFilter)
                 }
                 receiversRegistered = true
             } catch (_: Throwable) {
@@ -6072,18 +5394,21 @@ class MainActivity : FragmentActivity() {
                 settingsState.weatherSource,
                 weatherRefreshKey
             ) {
-                try {
-                    if (settingsState.showWeather) {
-                        val fresh = weatherRepository.fetchWeather(
-                            cityQuery = settingsState.weatherCity,
-                            source = settingsState.weatherSource
-                        )
-                        if (fresh != null) {
-                            weatherState = fresh
-                            prefs.saveCachedWeather(fresh)
+                if (settingsState.showWeather) {
+                    while (true) {
+                        try {
+                            val fresh = weatherRepository.fetchWeather(
+                                cityQuery = settingsState.weatherCity,
+                                source = settingsState.weatherSource
+                            )
+                            if (fresh != null) {
+                                weatherState = fresh
+                                prefs.saveCachedWeather(fresh)
+                            }
+                        } catch (_: Throwable) {
                         }
+                        delay(30L * 60L * 1000L)
                     }
-                } catch (_: Throwable) {
                 }
             }
 
@@ -6114,63 +5439,7 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            if (isLockedState && settingsState.lockScreenEnabled) {
-                LockScreen(
-                    theme = settingsState.theme,
-                    clockScale = settingsState.clockScale,
-                    lockClockStyle = settingsState.lockClockStyle,
-                    weather = effectiveWeather,
-                    showWeather = settingsState.showWeather,
-                    weatherFahrenheit = settingsState.weatherFahrenheit,
-                    notifications = NotificationStore.notifications,
-                    notificationPermissionGranted = notificationAccessGranted,
-                    fingerprintEnabled = settingsState.fingerprintUnlock && biometricAvailable,
-                    fingerprintHint = lockErrorHint,
-                    clockTickMillis = clockTickMillis,
-                    onOpenNotification = { item ->
-                        authenticateAndUnlock(
-                            promptReason = "Confirma tu huella para abrir \${item.appLabel}"
-                        ) {
-                            openNotificationItem(item)
-                        }
-                    },
-                    onDismissNotification = { key ->
-                        NotificationStore.dismiss(key)
-                    },
-                    onClearNotifications = {
-                        NotificationStore.clearDismissible()
-                    },
-                    onReplyNotification = { item, replyText ->
-                        NotificationStore.sendInlineReply(this@MainActivity, item, replyText)
-                    },
-                    onRequestNotificationAccess = {
-                        authenticateAndUnlock {
-                            NotificationStore.openPermissionSettings(this@MainActivity)
-                        }
-                    },
-                    onFingerprintUnlock = {
-                        authenticateAndUnlock {}
-                    },
-                    onUnlock = {
-                        authenticateAndUnlock {}
-                    },
-                    onQuickDialer = {
-                        try {
-                            startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        } catch (_: Throwable) {
-                        }
-                    },
-                    onQuickCamera = {
-                        try {
-                            startActivity(
-                                Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        } catch (_: Throwable) {
-                        }
-                    }
-                )
-            } else if (settingsPageState != null) {
+            if (settingsPageState != null) {
                 SettingsScreen(
                     settings = settingsState,
                     apps = appsState,
@@ -6181,8 +5450,6 @@ class MainActivity : FragmentActivity() {
                     locationPermissionGranted = locationPermissionGranted,
                     locationPermissionHint = locationPermissionHint,
                     isDefaultLauncher = isDefaultHomeGranted,
-                    biometricAvailable = biometricAvailable,
-                    overlayPermissionGranted = overlayPermissionGranted,
                     initialPage = settingsPageState ?: "main",
                     onUpdateSettings = { next ->
                         val focusChanged = next.focusMode != settingsState.focusMode
@@ -6233,8 +5500,13 @@ class MainActivity : FragmentActivity() {
                     onOpenSecuritySettings = {
                         openSettingsIntent(Settings.ACTION_SECURITY_SETTINGS)
                     },
-                    onOpenOverlaySettings = {
-                        openOverlayPermissionSettings()
+                    onOpenDreamSettings = {
+                        openDreamSettings()
+                    },
+                    onOpenDeskMode = {
+                        settingsPageState = null
+                        drawerOpenState = false
+                        enterDeskMode()
                     },
                     onAddWebShortcut = { label, url ->
                         val cleanUrl = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://\$url"
@@ -6253,15 +5525,6 @@ class MainActivity : FragmentActivity() {
                         }
                         reloadAppsList()
                     },
-                    onTestLock = {
-                        settingsPageState = null
-                        drawerOpenState = false
-                        lockErrorHint = null
-                        suppressAutoBiometricOnce = false
-                        isLockedState = true
-                        configureShowWhenLocked(true)
-                        scheduleFingerprintAutoStart(180L, resetRetries = true)
-                    },
                     onClose = { settingsPageState = null }
                 )
             } else {
@@ -6274,11 +5537,21 @@ class MainActivity : FragmentActivity() {
                     notifications = NotificationStore.notifications,
                     notificationPermissionGranted = notificationAccessGranted,
                     isDrawerOpen = drawerOpenState,
+                    isDeskMode = deskModeActive,
+                    isDeskDimmed = deskDimmed,
                     homeResetSignal = homeResetSignal,
                     clockTickMillis = clockTickMillis,
                     loadIcon = { pkg -> repository.getAppIcon(pkg) },
                     onDrawerOpenChange = { drawerOpenState = it },
+                    onToggleDeskMode = { enable ->
+                        if (enable) enterDeskMode() else exitDeskMode()
+                    },
+                    onToggleDeskDim = {
+                        deskDimmed = !deskDimmed
+                        applyDeskWindowMode()
+                    },
                     onOpenSettings = { page ->
+                        exitDeskMode()
                         drawerOpenState = false
                         settingsPageState = page
                     },
@@ -6297,7 +5570,14 @@ class MainActivity : FragmentActivity() {
                             reloadAppsList()
                         }
                     },
-                    onWeatherClick = { openSelectedWeatherApp() },
+                    onClockClick = {
+                        exitDeskMode()
+                        openClockAndAlarms()
+                    },
+                    onWeatherClick = {
+                        exitDeskMode()
+                        openSelectedWeatherApp()
+                    },
                     onOpenNotification = { item -> openNotificationItem(item) },
                     onDismissNotification = { key -> NotificationStore.dismiss(key) },
                     onClearNotifications = { NotificationStore.clearDismissible() },
@@ -6307,15 +5587,8 @@ class MainActivity : FragmentActivity() {
                     onOpenRestrictedSettings = {
                         NotificationStore.openAppDetailsSettings(this@MainActivity)
                     },
-                    onLockNow = {
-                        drawerOpenState = false
-                        lockErrorHint = null
-                        suppressAutoBiometricOnce = false
-                        isLockedState = true
-                        configureShowWhenLocked(true)
-                        scheduleFingerprintAutoStart(180L, resetRetries = true)
-                    },
                     onLaunchApp = { pkg ->
+                        exitDeskMode()
                         drawerOpenState = false
                         recentPackagesState = prefs.recordLaunch(pkg)
                         repository.launchApp(pkg)
@@ -6330,7 +5603,6 @@ class MainActivity : FragmentActivity() {
         try {
             clockTickMillis = System.currentTimeMillis()
             setIntent(intent)
-            syncSystemKeyguardState()
             if (handleIncomingShortcutIntent(intent)) {
                 return
             }
@@ -6342,37 +5614,25 @@ class MainActivity : FragmentActivity() {
                     )) ||
                     intent.hasCategory(Intent.CATEGORY_HOME)
             if (isHomeGesture) {
+                exitDeskMode()
                 settingsPageState = null
                 drawerOpenState = false
                 homeResetSignal++
             }
-            if (isLockedState && settingsState.lockScreenEnabled) {
-                configureShowWhenLocked(true)
-                scheduleFingerprintAutoStart(120L, resetRetries = true)
-            }
         } catch (_: Throwable) {
         }
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        try {
-            if (hasFocus) {
-                clockTickMillis = System.currentTimeMillis()
-                syncSystemKeyguardState()
-                if (isLockedState && settingsState.lockScreenEnabled) {
-                    scheduleFingerprintAutoStart(100L, resetRetries = true)
-                }
-            }
-        } catch (_: Throwable) {
-        }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_DESK_MODE, deskModeActive)
+        outState.putBoolean(STATE_DESK_DIMMED, deskDimmed)
     }
 
     override fun onResume() {
         super.onResume()
-        isResumedState = true
         clockTickMillis = System.currentTimeMillis()
-        syncSystemKeyguardState()
+        applyDeskWindowMode()
         val prevLocation = locationPermissionGranted
         try {
             refreshPermissionStates()
@@ -6391,37 +5651,18 @@ class MainActivity : FragmentActivity() {
         if (!prevLocation && locationPermissionGranted) {
             locationPermissionHint = null
             weatherRefreshKey++
-        }
-        val isScreenInteractive = try {
-            getSystemService(PowerManager::class.java)?.isInteractive != false
-        } catch (_: Throwable) {
-            true
-        }
-        if (isLockedState && settingsState.lockScreenEnabled && isScreenInteractive) {
-            try {
-                configureShowWhenLocked(true)
-            } catch (_: Throwable) {
+        } else if (settingsState.showWeather) {
+            val lastUpdated = weatherState?.updatedAtMillis ?: 0L
+            if (System.currentTimeMillis() - lastUpdated >= 20L * 60L * 1000L) {
+                weatherRefreshKey++
             }
-            scheduleFingerprintAutoStart(150L, resetRetries = true)
         }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        isResumedState = false
     }
 
     override fun onStop() {
         super.onStop()
-        mainHandler.removeCallbacks(autoFingerprintRunnable)
-        if (biometricPromptInFlight) {
-            biometricGeneration++
-            biometricPromptInFlight = false
-            try {
-                activeBiometricPrompt?.cancelAuthentication()
-            } catch (_: Throwable) {
-            }
-            activeBiometricPrompt = null
+        if (!isChangingConfigurations) {
+            exitDeskMode()
         }
     }
 
@@ -6536,193 +5777,10 @@ class MainActivity : FragmentActivity() {
         return false
     }
 
-    private fun isSystemKeyguardLocked(): Boolean {
-        return try {
-            val km = getSystemService(KeyguardManager::class.java)
-            km?.isKeyguardLocked == true
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun isSystemKeyguardSecureAndLocked(): Boolean {
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val km = getSystemService(KeyguardManager::class.java)
-                km != null && km.isKeyguardLocked && km.isKeyguardSecure
-            } else {
-                false
-            }
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun syncSystemKeyguardState() {
-        try {
-            val km = getSystemService(KeyguardManager::class.java)
-            val lockedNow = km?.isKeyguardLocked == true
-            if (lockedNow) {
-                sawSystemKeyguardLocked = true
-            } else if (isLockedState && sawSystemKeyguardLocked) {
-                sawSystemKeyguardLocked = false
-                unlockScreen()
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
-    private fun finishUnlockTransition(onUnlocked: (() -> Unit)? = null) {
-        if (onUnlocked != null) {
-            pendingPostUnlockAction = onUnlocked
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isSystemKeyguardSecureAndLocked()) {
-            try {
-                val km = getSystemService(KeyguardManager::class.java)
-                if (km != null && km.isKeyguardLocked && km.isKeyguardSecure) {
-                    if (dismissKeyguardInFlight) return
-                    dismissKeyguardInFlight = true
-                    km.requestDismissKeyguard(
-                        this,
-                        object : KeyguardManager.KeyguardDismissCallback() {
-                            override fun onDismissSucceeded() {
-                                runOnUiThread {
-                                    dismissKeyguardInFlight = false
-                                    sawSystemKeyguardLocked = false
-                                    unlockScreen()
-                                }
-                            }
-
-                            override fun onDismissCancelled() {
-                                runOnUiThread {
-                                    dismissKeyguardInFlight = false
-                                    pendingPostUnlockAction = null
-                                    suppressAutoBiometricOnce = true
-                                    lockErrorHint = null
-                                }
-                            }
-
-                            override fun onDismissError() {
-                                runOnUiThread {
-                                    dismissKeyguardInFlight = false
-                                    pendingPostUnlockAction = null
-                                    lockErrorHint = "Desbloquea el sistema o desactiva el bloqueo nativo en Ajustes"
-                                }
-                            }
-                        }
-                    )
-                    return
-                }
-            } catch (_: Throwable) {
-                dismissKeyguardInFlight = false
-            }
-        }
-        unlockScreen()
-    }
-
-    private fun authenticateAndUnlock(
-        promptReason: String? = null,
-        onUnlocked: () -> Unit
-    ) {
-        syncSystemKeyguardState()
-        if (!isLockedState) {
-            pendingPostUnlockAction = null
-            onUnlocked()
-            return
-        }
-        pendingPostUnlockAction = onUnlocked
-        val useCredentialSheet = canUseBiometricOrCredential()
-        if (settingsState.fingerprintUnlock && (biometricAvailable || useCredentialSheet)) {
-            suppressAutoBiometricOnce = false
-            promptFingerprintUnlock(
-                subtitleOverride = promptReason ?: if (useCredentialSheet) {
-                    "Usa tu huella o patrón para desbloquear"
-                } else {
-                    null
-                },
-                forceRestart = biometricPromptInFlight,
-                allowDeviceCredential = useCredentialSheet
-            ) {
-                finishUnlockTransition()
-            }
-        } else {
-            finishUnlockTransition()
-        }
-    }
-
-    private fun scheduleFingerprintAutoStart(
-        delayMs: Long = 140L,
-        resetRetries: Boolean = false
-    ) {
-        if (resetRetries) {
-            autoFingerprintRetries = 0
-        }
-        mainHandler.removeCallbacks(autoFingerprintRunnable)
-        mainHandler.postDelayed(autoFingerprintRunnable, delayMs)
-    }
-
-    private fun triggerFingerprintIfReady() {
-        try {
-            syncSystemKeyguardState()
-            if (!isLockedState || !settingsState.lockScreenEnabled) return
-            val pm = getSystemService(PowerManager::class.java)
-            val interactive = pm?.isInteractive ?: true
-            val useCredentialSheet = canUseBiometricOrCredential()
-            if (
-                !interactive ||
-                !settingsState.fingerprintUnlock ||
-                (!biometricAvailable && !useCredentialSheet) ||
-                biometricPromptInFlight ||
-                dismissKeyguardInFlight ||
-                suppressAutoBiometricOnce
-            ) {
-                return
-            }
-            if (!hasWindowFocus()) {
-                if (autoFingerprintRetries < 6) {
-                    autoFingerprintRetries++
-                    scheduleFingerprintAutoStart(240L, resetRetries = false)
-                }
-                return
-            }
-            promptFingerprintUnlock(
-                subtitleOverride = if (useCredentialSheet) "Usa tu huella o patrón para desbloquear" else null,
-                allowDeviceCredential = useCredentialSheet
-            ) {
-                finishUnlockTransition()
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun configureShowWhenLocked(locked: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(locked)
-            setTurnScreenOn(false)
-        } else {
-            if (locked) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
-                window.clearFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
-            } else {
-                window.clearFlags(
-                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-                )
-            }
-        }
-    }
-
     private fun refreshPermissionStates() {
         notificationAccessGranted = NotificationStore.isPermissionGranted(this)
         locationPermissionGranted = weatherRepository.hasLocationPermission()
         isDefaultHomeGranted = checkIsDefaultLauncher()
-        biometricAvailable = checkBiometricAvailable()
-        overlayPermissionGranted = try {
-            Settings.canDrawOverlays(this)
-        } catch (_: Throwable) {
-            false
-        }
     }
 
     private fun checkIsDefaultLauncher(): Boolean {
@@ -6758,182 +5816,6 @@ class MainActivity : FragmentActivity() {
         openSettingsIntent(Settings.ACTION_HOME_SETTINGS)
     }
 
-    private fun checkBiometricAvailable(): Boolean {
-        return try {
-            val manager = BiometricManager.from(this)
-            val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                BiometricManager.Authenticators.BIOMETRIC_WEAK
-            manager.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun canUseBiometricOrCredential(): Boolean {
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val manager = BiometricManager.from(this)
-                manager.canAuthenticate(
-                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                ) == BiometricManager.BIOMETRIC_SUCCESS
-            } else {
-                false
-            }
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun promptFingerprintUnlock(
-        subtitleOverride: String? = null,
-        forceRestart: Boolean = false,
-        allowDeviceCredential: Boolean = false,
-        onUnlocked: () -> Unit
-    ) {
-        if (biometricPromptInFlight) {
-            if (!forceRestart) return
-            biometricGeneration++
-            biometricPromptInFlight = false
-            try {
-                activeBiometricPrompt?.cancelAuthentication()
-            } catch (_: Throwable) {
-            }
-            activeBiometricPrompt = null
-        }
-        val currentGen = ++biometricGeneration
-        try {
-            biometricPromptInFlight = true
-            val executor = ContextCompat.getMainExecutor(this)
-            val prompt = BiometricPrompt(
-                this,
-                executor,
-                object : BiometricPrompt.AuthenticationCallback() {
-                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                        super.onAuthenticationSucceeded(result)
-                        if (currentGen != biometricGeneration) return
-                        autoFingerprintRetries = 0
-                        biometricPromptInFlight = false
-                        activeBiometricPrompt = null
-                        lockErrorHint = null
-                        onUnlocked()
-                    }
-
-                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                        super.onAuthenticationError(errorCode, errString)
-                        if (currentGen != biometricGeneration) return
-                        biometricPromptInFlight = false
-                        activeBiometricPrompt = null
-                        if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON && isSystemKeyguardSecureAndLocked()) {
-                            suppressAutoBiometricOnce = true
-                            lockErrorHint = null
-                            finishUnlockTransition()
-                        } else if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
-                            errorCode == BiometricPrompt.ERROR_USER_CANCELED
-                        ) {
-                            pendingPostUnlockAction = null
-                            suppressAutoBiometricOnce = true
-                            lockErrorHint = null
-                        } else if (errorCode == BiometricPrompt.ERROR_TIMEOUT) {
-                            lockErrorHint = "Sensor en espera · toca Huella o este aviso para reintentar"
-                        } else if (
-                            errorCode == BiometricPrompt.ERROR_CANCELED ||
-                            errorCode == BiometricPrompt.ERROR_HW_UNAVAILABLE ||
-                            errorCode == BiometricPrompt.ERROR_UNABLE_TO_PROCESS
-                        ) {
-                            if (isLockedState && settingsState.lockScreenEnabled &&
-                                !suppressAutoBiometricOnce && autoFingerprintRetries < 5
-                            ) {
-                                autoFingerprintRetries++
-                                scheduleFingerprintAutoStart(340L, resetRetries = false)
-                            }
-                        } else {
-                            lockErrorHint = errString.toString()
-                        }
-                    }
-
-                    override fun onAuthenticationFailed() {
-                        super.onAuthenticationFailed()
-                        if (currentGen != biometricGeneration) return
-                        lockErrorHint = "Huella no reconocida, intenta de nuevo"
-                    }
-                }
-            )
-            activeBiometricPrompt = prompt
-            val useCredentialApi = allowDeviceCredential && canUseBiometricOrCredential()
-            val infoBuilder = BiometricPrompt.PromptInfo.Builder()
-                .setTitle("\${safeTitleKt}")
-                .setSubtitle(
-                    subtitleOverride ?: if (useCredentialApi) {
-                        "Usa tu huella o patrón para desbloquear"
-                    } else {
-                        "Toca el sensor lateral o lector de huella"
-                    }
-                )
-                .setConfirmationRequired(false)
-            if (useCredentialApi && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                infoBuilder.setAllowedAuthenticators(
-                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                )
-            } else {
-                infoBuilder
-                    .setAllowedAuthenticators(
-                        BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                            BiometricManager.Authenticators.BIOMETRIC_WEAK
-                    )
-                    .setNegativeButtonText(
-                        if (isSystemKeyguardSecureAndLocked()) "Usar patrón" else "Cancelar"
-                    )
-            }
-            prompt.authenticate(infoBuilder.build())
-        } catch (_: Throwable) {
-            if (currentGen == biometricGeneration) {
-                biometricPromptInFlight = false
-                activeBiometricPrompt = null
-                unlockScreen()
-            }
-        }
-    }
-
-    private fun unlockScreen() {
-        biometricGeneration++
-        biometricPromptInFlight = false
-        dismissKeyguardInFlight = false
-        suppressAutoBiometricOnce = false
-        sawSystemKeyguardLocked = false
-        try {
-            activeBiometricPrompt?.cancelAuthentication()
-        } catch (_: Throwable) {
-        }
-        activeBiometricPrompt = null
-        isLockedState = false
-        lockErrorHint = null
-        try {
-            configureShowWhenLocked(false)
-        } catch (_: Throwable) {
-        }
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val km = getSystemService(KeyguardManager::class.java)
-                if (km != null && km.isKeyguardLocked && !km.isKeyguardSecure) {
-                    km.requestDismissKeyguard(this, null)
-                }
-            }
-        } catch (_: Throwable) {
-        }
-        val action = pendingPostUnlockAction
-        pendingPostUnlockAction = null
-        if (action != null) {
-            mainHandler.postDelayed({
-                try {
-                    action()
-                } catch (_: Throwable) {
-                }
-            }, 80L)
-        }
-    }
-
     private fun openSettingsIntent(action: String) {
         try {
             startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -6942,15 +5824,85 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun openOverlayPermissionSettings() {
+    private fun openDreamSettings() {
         try {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.fromParts("package", packageName, null)
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(intent)
+            startActivity(Intent(Settings.ACTION_DREAM_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: Throwable) {
-            NotificationStore.openAppDetailsSettings(this)
+            openSettingsIntent(Settings.ACTION_DISPLAY_SETTINGS)
+        }
+    }
+
+    private fun enterDeskMode() {
+        deskModeActive = true
+        applyDeskWindowMode()
+    }
+
+    private fun exitDeskMode() {
+        if (deskModeActive || deskDimmed) {
+            deskModeActive = false
+            deskDimmed = false
+            applyDeskWindowMode()
+        }
+    }
+
+    private fun applyDeskWindowMode() {
+        try {
+            requestedOrientation = if (deskModeActive) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+            if (deskModeActive) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            val lp = window.attributes
+            lp.screenBrightness = if (deskDimmed) 0.05f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            window.attributes = lp
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun openClockAndAlarms() {
+        val intentActions = listOf(
+            AlarmClock.ACTION_SHOW_ALARMS,
+            AlarmClock.ACTION_SHOW_TIMERS
+        )
+        for (action in intentActions) {
+            try {
+                val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (intent.resolveActivity(packageManager) != null) {
+                    startActivity(intent)
+                    return
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        val knownClockPackages = (
+            listOf(
+                "com.google.android.deskclock",
+                "com.android.deskclock",
+                "com.sec.android.app.clockpackage",
+                "com.oneplus.deskclock"
+            ) + appsState
+                .filter {
+                    it.packageName.contains("deskclock", ignoreCase = true) ||
+                        it.label.equals("Reloj", ignoreCase = true) ||
+                        it.label.equals("Clock", ignoreCase = true)
+                }
+                .map { it.packageName }
+            ).distinct()
+        for (pkg in knownClockPackages) {
+            try {
+                val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
+                if (launchIntent != null) {
+                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(launchIntent)
+                    return
+                }
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -7001,7 +5953,6 @@ class MainActivity : FragmentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        mainHandler.removeCallbacksAndMessages(null)
         if (receiversRegistered) {
             try {
                 unregisterReceiver(systemReceiver)
@@ -7155,18 +6106,18 @@ Launcher minimalista y ligero para Android escrito en **Kotlin + Jetpack Compose
       content: settingsScreenKt,
     },
     {
-      path: `app/src/main/java/${pkgPath}/ui/LockScreen.kt`,
-      title: 'LockScreen.kt',
-      language: 'kotlin',
-      description: 'Pantalla de bloqueo minimalista con clima y notificaciones reales.',
-      content: lockScreenKt,
-    },
-    {
       path: `app/src/main/java/${pkgPath}/service/SendaNotificationListener.kt`,
       title: 'SendaNotificationListener.kt',
       language: 'kotlin',
       description: 'Servicio NotificationListenerService para mostrar avisos reales y leer el clima desde Tiempo & Radar.',
       content: notificationListenerKt,
+    },
+    {
+      path: `app/src/main/java/${pkgPath}/service/SendaDreamService.kt`,
+      title: 'SendaDreamService.kt',
+      language: 'kotlin',
+      description: 'Salvapantallas nativo de Android (DreamService) con estación horizontal Reloj + Clima.',
+      content: sendaDreamServiceKt,
     },
     {
       path: `app/src/main/java/${pkgPath}/service/NotificationStore.kt`,

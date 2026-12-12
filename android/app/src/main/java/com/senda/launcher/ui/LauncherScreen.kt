@@ -84,21 +84,25 @@ fun LauncherScreen(
     notifications: List<AppNotificationItem>,
     notificationPermissionGranted: Boolean,
     isDrawerOpen: Boolean,
+    isDeskMode: Boolean = false,
+    isDeskDimmed: Boolean = false,
     homeResetSignal: Int,
     clockTickMillis: Long = 0L,
     loadIcon: (String) -> ImageBitmap?,
     onDrawerOpenChange: (Boolean) -> Unit,
+    onToggleDeskMode: (Boolean) -> Unit = {},
+    onToggleDeskDim: () -> Unit = {},
     onOpenSettings: (String) -> Unit,
     onSwapDockSlot: (Int) -> Unit,
     onReorderDock: (List<String>) -> Unit,
     onUpdateSettings: (LauncherSettings) -> Unit,
+    onClockClick: () -> Unit = {},
     onWeatherClick: () -> Unit,
     onOpenNotification: (AppNotificationItem) -> Unit,
     onDismissNotification: (String) -> Unit,
     onClearNotifications: () -> Unit,
     onRequestNotificationAccess: () -> Unit,
     onOpenRestrictedSettings: () -> Unit,
-    onLockNow: () -> Unit,
     onLaunchApp: (String) -> Unit
 ) {
     val (bgColor, surfaceColor, fgColor, mutedColor) = when (settings.theme) {
@@ -277,7 +281,7 @@ fun LauncherScreen(
         }
         val tempUnit = if (settings.weatherFahrenheit) "°F" else "°C"
 
-        if (isLandscape && !isDrawerOpen) {
+        if ((isLandscape || isDeskMode) && !isDrawerOpen) {
             // Modo horizontal: Estación reloj & clima a pantalla completa
             Box(
                 modifier = Modifier
@@ -306,6 +310,38 @@ fun LauncherScreen(
                     ) {
                         Box(
                             modifier = Modifier
+                                .background(if (isDeskDimmed) fgColor else surfaceColor, RoundedCornerShape(10.dp))
+                                .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                .clickable { onToggleDeskDim() }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = if (isDeskDimmed) "Brillo normal" else "Atenuar",
+                                color = if (isDeskDimmed) surfaceColor else fgColor,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = fontFamily
+                            )
+                        }
+                        if (isDeskMode) {
+                            Box(
+                                modifier = Modifier
+                                    .background(surfaceColor, RoundedCornerShape(10.dp))
+                                    .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                    .clickable { onToggleDeskMode(false) }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "Salir",
+                                    color = fgColor,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = fontFamily
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
                                 .background(surfaceColor, RoundedCornerShape(10.dp))
                                 .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
                                 .clickable { onDrawerOpenChange(true) }
@@ -318,21 +354,6 @@ fun LauncherScreen(
                                 fontWeight = FontWeight.Medium,
                                 fontFamily = fontFamily
                             )
-                        }
-                        if (settings.lockScreenEnabled) {
-                            Box(
-                                modifier = Modifier
-                                    .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-                                    .clickable(onClick = onLockNow)
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
-                            ) {
-                                Text(
-                                    text = "Bloquear",
-                                    color = mutedColor,
-                                    fontSize = 12.sp,
-                                    fontFamily = fontFamily
-                                )
-                            }
                         }
                         Box(
                             modifier = Modifier
@@ -350,7 +371,8 @@ fun LauncherScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 24.dp),
+                        .padding(top = 24.dp)
+                        .graphicsLayer { alpha = if (isDeskDimmed) 0.45f else 1f },
                     horizontalArrangement = Arrangement.spacedBy(28.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -370,7 +392,8 @@ fun LauncherScreen(
                             letterSpacing = (-2.5).sp,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            modifier = Modifier.clickable(onClick = onClockClick)
                         )
                         Text(
                             text = dateLabel,
@@ -569,20 +592,15 @@ fun LauncherScreen(
                             modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (settings.lockScreenEnabled) {
-                                Box(
-                                    modifier = Modifier
-                                        .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-                                        .clickable(onClick = onLockNow)
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = "Bloquear",
-                                        color = mutedColor,
-                                        fontSize = 12.sp,
-                                        fontFamily = fontFamily
-                                    )
-                                }
+                            Box(
+                                modifier = Modifier
+                                    .background(surfaceColor, RoundedCornerShape(10.dp))
+                                    .border(1.dp, mutedColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                    .clickable { onToggleDeskMode(true) }
+                                    .padding(8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                DeskStationIcon(tint = fgColor, size = 18.dp)
                             }
                             Box(
                                 modifier = Modifier
@@ -612,7 +630,8 @@ fun LauncherScreen(
                             fontWeight = FontWeight.Light,
                             letterSpacing = (-1.5).sp,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            modifier = Modifier.clickable(onClick = onClockClick)
                         )
                         Row(
                             modifier = Modifier
@@ -663,7 +682,8 @@ fun LauncherScreen(
                             lineHeight = (clockSp + 4).sp,
                             fontFamily = fontFamily,
                             fontWeight = FontWeight.Light,
-                            letterSpacing = (-1).sp
+                            letterSpacing = (-1).sp,
+                            modifier = Modifier.clickable(onClick = onClockClick)
                         )
                         Text(
                             text = dateLabel,
@@ -703,20 +723,18 @@ fun LauncherScreen(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (settings.lockScreenEnabled) {
-                            Box(
-                                modifier = Modifier
-                                    .border(1.dp, mutedColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
-                                    .clickable(onClick = onLockNow)
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = "Bloquear",
-                                    color = mutedColor,
-                                    fontSize = 12.sp,
-                                    fontFamily = fontFamily
-                                )
-                            }
+                        Box(
+                            modifier = Modifier
+                                .background(surfaceColor, RoundedCornerShape(10.dp))
+                                .border(1.dp, mutedColor.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                                .clickable { onToggleDeskMode(true) }
+                                .padding(8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            DeskStationIcon(
+                                tint = fgColor,
+                                size = 18.dp
+                            )
                         }
                         Box(
                             modifier = Modifier
@@ -1952,6 +1970,36 @@ private fun DrawerModePill(
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             fontFamily = fontFamily
         )
+    }
+}
+
+@Composable
+private fun DeskStationIcon(
+    tint: Color,
+    size: Dp = 18.dp
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = (w * 0.11f).coerceAtLeast(1.6f)
+        val strokeStyle = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val frame = Path().apply {
+            moveTo(w * 0.14f, h * 0.24f)
+            lineTo(w * 0.86f, h * 0.24f)
+            lineTo(w * 0.86f, h * 0.72f)
+            lineTo(w * 0.14f, h * 0.72f)
+            close()
+        }
+        drawPath(path = frame, color = tint, style = strokeStyle)
+        // Base del reloj de mesa
+        drawLine(tint, Offset(w * 0.34f, h * 0.84f), Offset(w * 0.66f, h * 0.84f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.50f, h * 0.72f), Offset(w * 0.50f, h * 0.84f), stroke, StrokeCap.Round)
+        // Agujas del reloj en el centro izquierdo + línea clima a la derecha
+        val cx = w * 0.36f
+        val cy = h * 0.48f
+        drawLine(tint, Offset(cx, cy), Offset(cx, cy - h * 0.12f), stroke, StrokeCap.Round)
+        drawLine(tint, Offset(cx, cy), Offset(cx + w * 0.09f, cy + h * 0.04f), stroke, StrokeCap.Round)
+        drawCircle(color = tint, radius = stroke * 1.15f, center = Offset(w * 0.66f, h * 0.45f), style = strokeStyle)
     }
 }
 
