@@ -188,17 +188,34 @@ class LauncherPrefs(context: Context) {
     }
 
     fun loadPinnedPackages(): Set<String> {
-        val saved = try {
+        val v3 = safeNullableString("pinned_packages_v3")
+        if (v3 != null) {
+            return v3.split("|")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toCollection(LinkedHashSet())
+        }
+        val legacy = try {
             prefs.getStringSet("pinned_packages", null)?.toSet()
         } catch (_: Throwable) {
             null
+        } ?: emptySet()
+        val sanitized = if (legacy.size > 12) {
+            emptySet()
+        } else {
+            legacy.toCollection(LinkedHashSet())
         }
-        return saved ?: emptySet()
+        savePinnedPackages(sanitized)
+        return sanitized
     }
 
     fun savePinnedPackages(packages: Set<String>) {
         try {
-            prefs.edit().putStringSet("pinned_packages", packages.toSet()).apply()
+            val ordered = packages.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            prefs.edit()
+                .putString("pinned_packages_v3", ordered.joinToString("|"))
+                .putStringSet("pinned_packages", HashSet(ordered))
+                .apply()
         } catch (_: Throwable) {
         }
     }

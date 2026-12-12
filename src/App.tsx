@@ -19,6 +19,16 @@ type ActiveTab = 'simulator' | 'categories' | 'code';
 
 const STORAGE_APPS_KEY = 'kanso_launcher_apps_v1';
 const STORAGE_CONFIG_KEY = 'kanso_launcher_config_v1';
+const STORAGE_NO_DEFAULT_PINS_KEY = 'senda_no_default_pins_v1';
+
+const LEGACY_DEFAULT_PINNED_PKGS = new Set([
+  'com.google.android.dialer',
+  'com.whatsapp',
+  'notion.id',
+  'com.google.android.calendar',
+  'com.spotify.music',
+  'com.android.camera2',
+]);
 
 const DEFAULT_CONFIG: LauncherConfig = {
   launcherName: 'Senda Launcher',
@@ -130,9 +140,23 @@ export default function App() {
               typeof a.packageName === 'string' &&
               typeof a.category === 'string'
           );
-          if (valid.length > 0) return valid;
+          if (valid.length > 0) {
+            const migrated = localStorage.getItem(STORAGE_NO_DEFAULT_PINS_KEY) === '1';
+            if (!migrated) {
+              localStorage.setItem(STORAGE_NO_DEFAULT_PINS_KEY, '1');
+              const pinnedOnes = valid.filter((a) => a.pinned);
+              if (
+                pinnedOnes.length > 0 &&
+                pinnedOnes.every((a) => LEGACY_DEFAULT_PINNED_PKGS.has(a.packageName))
+              ) {
+                return valid.map((a) => (a.pinned ? { ...a, pinned: false } : a));
+              }
+            }
+            return valid;
+          }
         }
       }
+      localStorage.setItem(STORAGE_NO_DEFAULT_PINS_KEY, '1');
     } catch {
       // ignore storage errors
     }
@@ -230,6 +254,10 @@ export default function App() {
     setApps((prev) =>
       prev.map((a) => (a.id === id ? { ...a, pinned: !a.pinned } : a))
     );
+  };
+
+  const handleClearPins = () => {
+    setApps((prev) => prev.map((a) => (a.pinned ? { ...a, pinned: false } : a)));
   };
 
   const handleToggleHidden = (id: string) => {
@@ -410,6 +438,7 @@ export default function App() {
                 onQuickToggleEReader={handleQuickToggleEReader}
                 onChangeConfig={handleChangeConfig}
                 onTogglePin={handleTogglePin}
+                onClearPins={handleClearPins}
                 onLaunchApp={handleLaunchApp}
                 onSelectAppForEdit={(app) => setEditingAppId(app.id)}
               />

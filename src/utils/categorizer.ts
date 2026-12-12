@@ -427,15 +427,15 @@ interface SeedAppDef {
 }
 
 const SEED_APPS: SeedAppDef[] = [
-  { name: 'Teléfono', packageName: 'com.google.android.dialer', iconKey: 'phone', androidFlag: 'CATEGORY_UNDEFINED', pinned: true, launchCount: 42 },
-  { name: 'WhatsApp', packageName: 'com.whatsapp', iconKey: 'message', androidFlag: 'CATEGORY_SOCIAL', pinned: true, launchCount: 89 },
+  { name: 'Teléfono', packageName: 'com.google.android.dialer', iconKey: 'phone', androidFlag: 'CATEGORY_UNDEFINED', launchCount: 42 },
+  { name: 'WhatsApp', packageName: 'com.whatsapp', iconKey: 'message', androidFlag: 'CATEGORY_SOCIAL', launchCount: 89 },
   { name: 'Gmail', packageName: 'com.google.android.gm', iconKey: 'mail', androidFlag: 'CATEGORY_PRODUCTIVITY', launchCount: 31 },
   { name: 'Telegram', packageName: 'org.telegram.messenger', iconKey: 'send', androidFlag: 'CATEGORY_SOCIAL', launchCount: 24 },
   { name: 'Signal', packageName: 'org.thoughtcrime.securesms', iconKey: 'shield', androidFlag: 'CATEGORY_SOCIAL', launchCount: 11 },
   { name: 'Slack', packageName: 'com.slack', iconKey: 'hash', androidFlag: 'CATEGORY_PRODUCTIVITY', launchCount: 18 },
 
-  { name: 'Notion', packageName: 'notion.id', iconKey: 'file-text', androidFlag: 'CATEGORY_PRODUCTIVITY', pinned: true, launchCount: 36 },
-  { name: 'Calendario', packageName: 'com.google.android.calendar', iconKey: 'calendar', androidFlag: 'CATEGORY_PRODUCTIVITY', pinned: true, launchCount: 29 },
+  { name: 'Notion', packageName: 'notion.id', iconKey: 'file-text', androidFlag: 'CATEGORY_PRODUCTIVITY', launchCount: 36 },
+  { name: 'Calendario', packageName: 'com.google.android.calendar', iconKey: 'calendar', androidFlag: 'CATEGORY_PRODUCTIVITY', launchCount: 29 },
   { name: 'Google Keep', packageName: 'com.google.android.keep', iconKey: 'sticky-note', androidFlag: 'CATEGORY_PRODUCTIVITY', launchCount: 19 },
   { name: 'Todoist', packageName: 'com.todoist', iconKey: 'check-square', androidFlag: 'CATEGORY_PRODUCTIVITY', launchCount: 14 },
   { name: 'Obsidian', packageName: 'md.obsidian', iconKey: 'book-open', androidFlag: 'CATEGORY_PRODUCTIVITY', launchCount: 22 },
@@ -444,9 +444,9 @@ const SEED_APPS: SeedAppDef[] = [
   { name: 'Mercado Pago', packageName: 'com.mercadopago.wallet', iconKey: 'wallet', androidFlag: 'CATEGORY_UNDEFINED', launchCount: 27 },
   { name: 'Revolut', packageName: 'com.revolut.revolut', iconKey: 'credit-card', androidFlag: 'CATEGORY_UNDEFINED', launchCount: 9 },
 
-  { name: 'Spotify', packageName: 'com.spotify.music', iconKey: 'music', androidFlag: 'CATEGORY_AUDIO', pinned: true, launchCount: 64 },
+  { name: 'Spotify', packageName: 'com.spotify.music', iconKey: 'music', androidFlag: 'CATEGORY_AUDIO', launchCount: 64 },
   { name: 'YouTube', packageName: 'com.google.android.youtube', iconKey: 'play', androidFlag: 'CATEGORY_VIDEO', launchCount: 38 },
-  { name: 'Cámara', packageName: 'com.android.camera2', iconKey: 'camera', androidFlag: 'CATEGORY_IMAGE', pinned: true, launchCount: 25 },
+  { name: 'Cámara', packageName: 'com.android.camera2', iconKey: 'camera', androidFlag: 'CATEGORY_IMAGE', launchCount: 25 },
   { name: 'Pocket Casts', packageName: 'au.com.shiftyjelly.pocketcasts', iconKey: 'headphones', androidFlag: 'CATEGORY_AUDIO', launchCount: 17 },
   { name: 'Google Fotos', packageName: 'com.google.android.apps.photos', iconKey: 'image', androidFlag: 'CATEGORY_IMAGE', launchCount: 12 },
 

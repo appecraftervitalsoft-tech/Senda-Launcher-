@@ -285,12 +285,7 @@ class MainActivity : ComponentActivity() {
                             reloadAppsList()
                         }
                     },
-                    onTogglePinned = { pkg ->
-                        val updated = if (pinnedState.contains(pkg)) pinnedState - pkg else pinnedState + pkg
-                        pinnedState = updated
-                        prefs.savePinnedPackages(updated)
-                        reloadAppsList()
-                    },
+                    onTogglePinned = { pkg -> togglePinnedPackage(pkg) },
                     onClearPinned = {
                         pinnedState = emptySet()
                         prefs.savePinnedPackages(emptySet())
@@ -418,6 +413,7 @@ class MainActivity : ComponentActivity() {
                     onOpenRestrictedSettings = {
                         NotificationStore.openAppDetailsSettings(this@MainActivity)
                     },
+                    onTogglePinned = { pkg -> togglePinnedPackage(pkg) },
                     onLaunchApp = { pkg ->
                         exitDeskMode()
                         drawerOpenState = false
@@ -512,6 +508,17 @@ class MainActivity : ComponentActivity() {
         } catch (_: Throwable) {
             locationPermissionHint = "No se pudo abrir el diálogo del sistema. Activá Ubicación desde Ajustes."
         }
+    }
+
+    private fun togglePinnedPackage(pkg: String) {
+        val updated = if (pinnedState.contains(pkg)) {
+            pinnedState - pkg
+        } else {
+            (pinnedState + pkg).toCollection(LinkedHashSet())
+        }
+        pinnedState = updated
+        prefs.savePinnedPackages(updated)
+        reloadAppsList()
     }
 
     private fun reloadAppsList() {

@@ -50,6 +50,7 @@ interface PhoneSimulatorProps {
   onQuickToggleEReader: () => void;
   onChangeConfig: (next: LauncherConfig) => void;
   onTogglePin: (id: string) => void;
+  onClearPins?: () => void;
   onLaunchApp: (app: LauncherApp) => void;
   onSelectAppForEdit?: (app: LauncherApp) => void;
 }
@@ -165,6 +166,7 @@ export function PhoneSimulator({
   onQuickToggleEReader,
   onChangeConfig,
   onTogglePin,
+  onClearPins,
   onLaunchApp,
   onSelectAppForEdit,
 }: PhoneSimulatorProps) {
@@ -178,8 +180,27 @@ export function PhoneSimulator({
   const [cardAppsDraft, setCardAppsDraft] = useState<string[]>([]);
   const [cardSearchQuery, setCardSearchQuery] = useState('');
   const [launchedToast, setLaunchedToast] = useState<LauncherApp | null>(null);
+  const [pinToast, setPinToast] = useState<string | null>(null);
   const [phoneSubView, setPhoneSubView] = useState<'home' | 'settings' | 'edit-pinned' | 'edit-dock' | 'swap-dock' | 'pick-weather-app'>('home');
+  const [editPinnedInitialIds, setEditPinnedInitialIds] = useState<Set<string>>(() => new Set());
   const [dockSlotToSwap, setDockSlotToSwap] = useState<number | null>(null);
+
+  const openEditPinnedView = () => {
+    setEditPinnedInitialIds(new Set(apps.filter((a) => a.pinned).map((a) => a.id)));
+    setPickerQuery('');
+    setPhoneSubView('edit-pinned');
+  };
+
+  const handleDirectTogglePin = (app: LauncherApp) => {
+    onTogglePin(app.id);
+    setPinToast(app.pinned ? `${app.name} quitada de fijadas` : `${app.name} fijada en inicio`);
+  };
+
+  useEffect(() => {
+    if (!pinToast) return;
+    const t = window.setTimeout(() => setPinToast(null), 1800);
+    return () => window.clearTimeout(t);
+  }, [pinToast]);
 
   const drawerTab: DrawerTab = config.drawerMode ?? 'categories';
   const setDrawerTab = (nextMode: DrawerTab) => {
@@ -455,10 +476,13 @@ export function PhoneSimulator({
           a.packageName.toLowerCase().includes(q)
         );
       })
-      .sort((a, b) =>
-        a.pinned !== b.pinned ? (a.pinned ? -1 : 1) : a.name.localeCompare(b.name, 'es')
-      );
-  }, [apps, pickerQuery]);
+      .sort((a, b) => {
+        const aInit = editPinnedInitialIds.has(a.id);
+        const bInit = editPinnedInitialIds.has(b.id);
+        if (aInit !== bInit) return aInit ? -1 : 1;
+        return a.name.localeCompare(b.name, 'es');
+      });
+  }, [apps, pickerQuery, editPinnedInitialIds]);
 
   const cardPickerApps = useMemo(() => {
     const q = cardSearchQuery.trim().toLowerCase();
@@ -663,6 +687,11 @@ export function PhoneSimulator({
           key={app.id}
           type="button"
           onClick={() => handleOpenApp(app)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            handleDirectTogglePin(app);
+          }}
+          title="Clic derecho para fijar o desfijar"
           className={`flex flex-col items-center justify-center gap-1.5 p-2.5 rounded-xl border min-h-[68px] ${
             isEReader ? 'transition-none' : 'transition-colors'
           } ${themeClasses.gridTile}`}
@@ -682,6 +711,10 @@ export function PhoneSimulator({
     return (
       <div
         key={app.id}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          handleDirectTogglePin(app);
+        }}
         className={`group flex items-center justify-between rounded-lg px-2 py-1.5 ${
           isEReader ? 'transition-none' : 'transition-colors'
         } ${themeClasses.hoverRow}`}
@@ -700,9 +733,24 @@ export function PhoneSimulator({
         <div className="flex items-center gap-2 shrink-0">
           {showCategorySubtitle && (
             <span className={`text-[11px] ${themeClasses.muted}`}>
-              {app.category}
+              {app.pinned ? `Fijada · ${app.category}` : app.category}
             </span>
           )}
+          {!showCategorySubtitle && app.pinned && (
+            <span className={`text-[11px] ${themeClasses.muted}`}>Fijada</span>
+          )}
+          <button
+            type="button"
+            onClick={() => handleDirectTogglePin(app)}
+            title={app.pinned ? 'Quitar de fijadas' : 'Fijar en inicio'}
+            className={`${
+              app.pinned
+                ? 'opacity-90'
+                : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+            } p-1 rounded ${isEReader ? 'transition-none' : 'transition-opacity'} ${themeClasses.muted}`}
+          >
+            <Pin className="w-3 h-3" />
+          </button>
           {onSelectAppForEdit && (
             <button
               type="button"
@@ -1089,7 +1137,7 @@ export function PhoneSimulator({
                 <div className="space-y-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => setPhoneSubView('edit-pinned')}
+                    onClick={openEditPinnedView}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border ${themeClasses.surface}`}
                   >
                     <span className="font-medium">Editar apps fijadas</span>
@@ -1206,7 +1254,18 @@ export function PhoneSimulator({
                   </button>
                   <span className="text-sm font-semibold">Editar fijadas</span>
                 </div>
-                <span className={`text-xs ${themeClasses.muted}`}>{pinnedApps.length}</span>
+                <div className="flex items-center gap-2">
+                  {pinnedApps.length > 0 && onClearPins && (
+                    <button
+                      type="button"
+                      onClick={onClearPins}
+                      className={`text-[11px] font-medium hover:underline underline-offset-2 ${themeClasses.muted}`}
+                    >
+                      Quitar todas
+                    </button>
+                  )}
+                  <span className={`text-xs ${themeClasses.muted}`}>{pinnedApps.length}</span>
+                </div>
               </div>
               <div className="pt-2.5 pb-1 shrink-0">
                 <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border ${themeClasses.surface}`}>
@@ -1249,11 +1308,11 @@ export function PhoneSimulator({
                         <span className="font-medium truncate">{app.name}</span>
                       </div>
                       <span
-                        className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                          app.pinned ? themeClasses.toast : themeClasses.surface
+                        className={`px-2 py-0.5 rounded-md border text-[11px] font-medium shrink-0 ${
+                          app.pinned ? themeClasses.toast : `${themeClasses.surface} ${themeClasses.muted}`
                         }`}
                       >
-                        {app.pinned && <Check className="w-3 h-3" />}
+                        {app.pinned ? 'Fijada' : 'Fijar'}
                       </span>
                     </button>
                   ))
@@ -1824,7 +1883,7 @@ export function PhoneSimulator({
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() => setPhoneSubView('edit-pinned')}
+                                  onClick={openEditPinnedView}
                                   className="hover:underline underline-offset-2"
                                 >
                                   Editar
@@ -1836,6 +1895,10 @@ export function PhoneSimulator({
                                     key={app.id}
                                     type="button"
                                     onClick={() => handleOpenApp(app)}
+                                    onContextMenu={(e) => {
+                                      e.preventDefault();
+                                      handleDirectTogglePin(app);
+                                    }}
                                     className={`w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left ${themeClasses.hoverRow}`}
                                   >
                                     {renderStyledIcon(app, 'sm')}
@@ -1856,7 +1919,7 @@ export function PhoneSimulator({
                                 {pinnedApps.length === 0 && (
                                   <button
                                     type="button"
-                                    onClick={() => setPhoneSubView('edit-pinned')}
+                                    onClick={openEditPinnedView}
                                     className="hover:underline underline-offset-2"
                                   >
                                     Fijar apps
@@ -1869,6 +1932,10 @@ export function PhoneSimulator({
                                     key={`rec-${app.id}`}
                                     type="button"
                                     onClick={() => handleOpenApp(app)}
+                                    onContextMenu={(e) => {
+                                      e.preventDefault();
+                                      handleDirectTogglePin(app);
+                                    }}
                                     className={`w-full flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-left ${themeClasses.hoverRow}`}
                                   >
                                     {renderStyledIcon(app, 'sm')}
@@ -1888,7 +1955,7 @@ export function PhoneSimulator({
                         <span>Fijadas</span>
                         <button
                           type="button"
-                          onClick={() => setPhoneSubView('edit-pinned')}
+                          onClick={openEditPinnedView}
                           className="font-medium hover:underline underline-offset-2"
                         >
                           Fijar apps
@@ -2521,6 +2588,17 @@ export function PhoneSimulator({
                     <span className="opacity-70 shrink-0 ml-2">
                       {launchedToast.category}
                     </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Pin Feedback Toast */}
+              {pinToast && (
+                <div className="absolute left-5 right-5 bottom-28 z-30 pointer-events-none">
+                  <div
+                    className={`px-3.5 py-2 rounded-xl border shadow-lg text-center text-xs font-medium ${themeClasses.toast}`}
+                  >
+                    {pinToast}
                   </div>
                 </div>
               )}

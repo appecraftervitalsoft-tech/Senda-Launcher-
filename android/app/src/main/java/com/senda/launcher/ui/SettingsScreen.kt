@@ -115,8 +115,12 @@ fun SettingsScreen(
 
         HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
 
-        val orderedApps = remember(apps, pinnedPackages) {
-            apps.sortedByDescending { pinnedPackages.contains(it.packageName) || it.isPinned }
+        val initialPinnedOnOpen = remember(page) { pinnedPackages }
+        val orderedApps = remember(apps, initialPinnedOnOpen) {
+            apps.sortedWith(
+                compareByDescending<InstalledApp> { initialPinnedOnOpen.contains(it.packageName) }
+                    .thenBy { it.label.lowercase() }
+            )
         }
         val filteredPickerApps = remember(orderedApps, pickerQuery) {
             val q = pickerQuery.trim()
@@ -272,13 +276,27 @@ fun SettingsScreen(
                                 Text(text = app.label, color = fgColor, fontSize = 16.sp, fontFamily = fontFamily)
                                 Text(text = app.category.labelEs, color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
                             }
-                            Text(
-                                text = if (isPinned) "Fijada" else "Fijar",
-                                color = if (isPinned) fgColor else mutedColor,
-                                fontSize = 13.sp,
-                                fontWeight = if (isPinned) FontWeight.SemiBold else FontWeight.Normal,
-                                fontFamily = fontFamily
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .background(
+                                        if (isPinned) fgColor else surfaceColor,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (isPinned) fgColor else mutedColor.copy(alpha = 0.25f),
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = if (isPinned) "Fijada" else "Fijar",
+                                    color = if (isPinned) surfaceColor else mutedColor,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isPinned) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontFamily = fontFamily
+                                )
+                            }
                         }
                     }
                 }

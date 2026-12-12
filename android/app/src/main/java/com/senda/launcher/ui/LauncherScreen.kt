@@ -12,6 +12,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -103,6 +104,7 @@ fun LauncherScreen(
     onClearNotifications: () -> Unit,
     onRequestNotificationAccess: () -> Unit,
     onOpenRestrictedSettings: () -> Unit,
+    onTogglePinned: (String) -> Unit = {},
     onLaunchApp: (String) -> Unit
 ) {
     val (bgColor, surfaceColor, fgColor, mutedColor) = when (settings.theme) {
@@ -129,10 +131,29 @@ fun LauncherScreen(
     val homeListState = rememberLazyListState()
     val drawerListState = rememberLazyListState()
     val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
     val longSwipeOpenThresholdPx = with(density) { 108.dp.toPx() }
     val swipeCloseThresholdPx = with(density) { 96.dp.toPx() }
     var homeDragUpPx by remember { mutableFloatStateOf(0f) }
     var drawerDragDownPx by remember { mutableFloatStateOf(0f) }
+    var pinFeedbackMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(pinFeedbackMessage) {
+        if (pinFeedbackMessage != null) {
+            delay(1800L)
+            pinFeedbackMessage = null
+        }
+    }
+
+    val handleLongPressPin: (InstalledApp) -> Unit = { target ->
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        onTogglePinned(target.packageName)
+        pinFeedbackMessage = if (target.isPinned) {
+            "${target.label} quitada de fijadas"
+        } else {
+            "${target.label} fijada en inicio"
+        }
+    }
 
     LaunchedEffect(homeResetSignal) {
         if (homeResetSignal > 0) {
@@ -761,7 +782,7 @@ fun LauncherScreen(
                     items(visibleApps, key = { "home_search_${it.packageName}" }) { app ->
                         AppRow(
                             app = app,
-                            subtitle = app.category.labelEs,
+                            subtitle = if (app.isPinned) "Fijada · ${app.category.labelEs}" else app.category.labelEs,
                             itemSp = itemSp,
                             fgColor = fgColor,
                             surfaceColor = surfaceColor,
@@ -769,6 +790,7 @@ fun LauncherScreen(
                             iconStyle = settings.iconStyle,
                             fontFamily = fontFamily,
                             loadIcon = loadIcon,
+                            onLongClick = { handleLongPressPin(app) },
                             onClick = { onLaunchApp(app.packageName) }
                         )
                     }
@@ -817,6 +839,7 @@ fun LauncherScreen(
                                                 fontFamily = fontFamily,
                                                 loadIcon = loadIcon,
                                                 compact = true,
+                                                onLongClick = { handleLongPressPin(app) },
                                                 onClick = { onLaunchApp(app.packageName) }
                                             )
                                         }
@@ -870,6 +893,7 @@ fun LauncherScreen(
                                                     fontFamily = fontFamily,
                                                     loadIcon = loadIcon,
                                                     compact = true,
+                                                    onLongClick = { handleLongPressPin(app) },
                                                     onClick = { onLaunchApp(app.packageName) }
                                                 )
                                             }
@@ -1351,7 +1375,7 @@ fun LauncherScreen(
                         items(visibleApps, key = { "drawer_q_${it.packageName}" }) { app ->
                             AppRow(
                                 app = app,
-                                subtitle = app.category.labelEs,
+                                subtitle = if (app.isPinned) "Fijada · ${app.category.labelEs}" else app.category.labelEs,
                                 itemSp = itemSp,
                                 fgColor = fgColor,
                                 surfaceColor = surfaceColor,
@@ -1359,6 +1383,7 @@ fun LauncherScreen(
                                 iconStyle = settings.iconStyle,
                                 fontFamily = fontFamily,
                                 loadIcon = loadIcon,
+                                onLongClick = { handleLongPressPin(app) },
                                 onClick = {
                                     onDrawerOpenChange(false)
                                     onLaunchApp(app.packageName)
@@ -1873,7 +1898,7 @@ fun LauncherScreen(
                             items(visibleApps, key = { "drawer_${it.packageName}" }) { app ->
                                 AppRow(
                                     app = app,
-                                    subtitle = app.category.labelEs,
+                                    subtitle = if (app.isPinned) "Fijada · ${app.category.labelEs}" else app.category.labelEs,
                                     itemSp = itemSp,
                                     fgColor = fgColor,
                                     surfaceColor = surfaceColor,
@@ -1881,6 +1906,7 @@ fun LauncherScreen(
                                     iconStyle = settings.iconStyle,
                                     fontFamily = fontFamily,
                                     loadIcon = loadIcon,
+                                    onLongClick = { handleLongPressPin(app) },
                                     onClick = {
                                         onDrawerOpenChange(false)
                                         onLaunchApp(app.packageName)
@@ -1918,6 +1944,7 @@ fun LauncherScreen(
                                             categoryApps.forEach { app ->
                                                 AppRow(
                                                     app = app,
+                                                    subtitle = if (app.isPinned) "Fijada" else null,
                                                     itemSp = itemSp,
                                                     fgColor = fgColor.copy(alpha = 0.92f),
                                                     surfaceColor = surfaceColor,
@@ -1925,6 +1952,7 @@ fun LauncherScreen(
                                                     iconStyle = settings.iconStyle,
                                                     fontFamily = fontFamily,
                                                     loadIcon = loadIcon,
+                                                    onLongClick = { handleLongPressPin(app) },
                                                     onClick = {
                                                         onDrawerOpenChange(false)
                                                         onLaunchApp(app.packageName)
@@ -1976,6 +2004,25 @@ fun LauncherScreen(
 
         if (settings.theme == LauncherThemeMode.EREADER) {
             Box(modifier = Modifier.fillMaxSize().background(warmthTint))
+        }
+
+        if (pinFeedbackMessage != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .systemBarsPadding()
+                    .padding(bottom = 86.dp)
+                    .background(fgColor, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = pinFeedbackMessage.orEmpty(),
+                    color = surfaceColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = fontFamily
+                )
+            }
         }
     }
 }
@@ -2223,6 +2270,7 @@ fun WeatherStatusIcon(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppRow(
     app: InstalledApp,
@@ -2235,13 +2283,17 @@ private fun AppRow(
     fontFamily: FontFamily,
     loadIcon: (String) -> ImageBitmap?,
     compact: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val adjustedSp = if (compact) (itemSp - 2).coerceAtLeast(12) else itemSp
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .padding(vertical = if (compact) 7.dp else 9.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically

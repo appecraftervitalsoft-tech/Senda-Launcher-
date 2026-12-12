@@ -1421,17 +1421,34 @@ class LauncherPrefs(context: Context) {
     }
 
     fun loadPinnedPackages(): Set<String> {
-        val saved = try {
+        val v3 = safeNullableString("pinned_packages_v3")
+        if (v3 != null) {
+            return v3.split("|")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toCollection(LinkedHashSet())
+        }
+        val legacy = try {
             prefs.getStringSet("pinned_packages", null)?.toSet()
         } catch (_: Throwable) {
             null
+        } ?: emptySet()
+        val sanitized = if (legacy.size > 12) {
+            emptySet()
+        } else {
+            legacy.toCollection(LinkedHashSet())
         }
-        return saved ?: emptySet()
+        savePinnedPackages(sanitized)
+        return sanitized
     }
 
     fun savePinnedPackages(packages: Set<String>) {
         try {
-            prefs.edit().putStringSet("pinned_packages", packages.toSet()).apply()
+            val ordered = packages.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            prefs.edit()
+                .putString("pinned_packages_v3", ordered.joinToString("|"))
+                .putStringSet("pinned_packages", HashSet(ordered))
+                .apply()
         } catch (_: Throwable) {
         }
     }
@@ -2098,8 +2115,12 @@ fun SettingsScreen(
 
         HorizontalDivider(color = mutedColor.copy(alpha = 0.2f))
 
-        val orderedApps = remember(apps, pinnedPackages) {
-            apps.sortedByDescending { pinnedPackages.contains(it.packageName) || it.isPinned }
+        val initialPinnedOnOpen = remember(page) { pinnedPackages }
+        val orderedApps = remember(apps, initialPinnedOnOpen) {
+            apps.sortedWith(
+                compareByDescending<InstalledApp> { initialPinnedOnOpen.contains(it.packageName) }
+                    .thenBy { it.label.lowercase() }
+            )
         }
         val filteredPickerApps = remember(orderedApps, pickerQuery) {
             val q = pickerQuery.trim()
@@ -2255,13 +2276,27 @@ fun SettingsScreen(
                                 Text(text = app.label, color = fgColor, fontSize = 16.sp, fontFamily = fontFamily)
                                 Text(text = app.category.labelEs, color = mutedColor, fontSize = 12.sp, fontFamily = fontFamily)
                             }
-                            Text(
-                                text = if (isPinned) "Fijada" else "Fijar",
-                                color = if (isPinned) fgColor else mutedColor,
-                                fontSize = 13.sp,
-                                fontWeight = if (isPinned) FontWeight.SemiBold else FontWeight.Normal,
-                                fontFamily = fontFamily
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .background(
+                                        if (isPinned) fgColor else surfaceColor,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (isPinned) fgColor else mutedColor.copy(alpha = 0.25f),
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = if (isPinned) "Fijada" else "Fijar",
+                                    color = if (isPinned) surfaceColor else mutedColor,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isPinned) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontFamily = fontFamily
+                                )
+                            }
                         }
                     }
                 }
@@ -2970,6 +3005,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -3061,6 +3097,7 @@ fun LauncherScreen(
     onClearNotifications: () -> Unit,
     onRequestNotificationAccess: () -> Unit,
     onOpenRestrictedSettings: () -> Unit,
+    onTogglePinned: (String) -> Unit = {},
     onLaunchApp: (String) -> Unit
 ) {
     val (bgColor, surfaceColor, fgColor, mutedColor) = when (settings.theme) {
@@ -3087,10 +3124,29 @@ fun LauncherScreen(
     val homeListState = rememberLazyListState()
     val drawerListState = rememberLazyListState()
     val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
     val longSwipeOpenThresholdPx = with(density) { 108.dp.toPx() }
     val swipeCloseThresholdPx = with(density) { 96.dp.toPx() }
     var homeDragUpPx by remember { mutableFloatStateOf(0f) }
     var drawerDragDownPx by remember { mutableFloatStateOf(0f) }
+    var pinFeedbackMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(pinFeedbackMessage) {
+        if (pinFeedbackMessage != null) {
+            delay(1800L)
+            pinFeedbackMessage = null
+        }
+    }
+
+    val handleLongPressPin: (InstalledApp) -> Unit = { target ->
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        onTogglePinned(target.packageName)
+        pinFeedbackMessage = if (target.isPinned) {
+            "\${target.label} quitada de fijadas"
+        } else {
+            "\${target.label} fijada en inicio"
+        }
+    }
 
     LaunchedEffect(homeResetSignal) {
         if (homeResetSignal > 0) {
@@ -3714,7 +3770,7 @@ fun LauncherScreen(
                     items(visibleApps, key = { "home_search_\${it.packageName}" }) { app ->
                         AppRow(
                             app = app,
-                            subtitle = app.category.labelEs,
+                            subtitle = if (app.isPinned) "Fijada · \${app.category.labelEs}" else app.category.labelEs,
                             itemSp = itemSp,
                             fgColor = fgColor,
                             surfaceColor = surfaceColor,
@@ -3722,6 +3778,7 @@ fun LauncherScreen(
                             iconStyle = settings.iconStyle,
                             fontFamily = fontFamily,
                             loadIcon = loadIcon,
+                            onLongClick = { handleLongPressPin(app) },
                             onClick = { onLaunchApp(app.packageName) }
                         )
                     }
@@ -3764,6 +3821,7 @@ fun LauncherScreen(
                                                 fontFamily = fontFamily,
                                                 loadIcon = loadIcon,
                                                 compact = true,
+                                                onLongClick = { handleLongPressPin(app) },
                                                 onClick = { onLaunchApp(app.packageName) }
                                             )
                                         }
@@ -3817,6 +3875,7 @@ fun LauncherScreen(
                                                     fontFamily = fontFamily,
                                                     loadIcon = loadIcon,
                                                     compact = true,
+                                                    onLongClick = { handleLongPressPin(app) },
                                                     onClick = { onLaunchApp(app.packageName) }
                                                 )
                                             }
@@ -4288,7 +4347,7 @@ fun LauncherScreen(
                         items(visibleApps, key = { "drawer_q_\${it.packageName}" }) { app ->
                             AppRow(
                                 app = app,
-                                subtitle = app.category.labelEs,
+                                subtitle = if (app.isPinned) "Fijada · \${app.category.labelEs}" else app.category.labelEs,
                                 itemSp = itemSp,
                                 fgColor = fgColor,
                                 surfaceColor = surfaceColor,
@@ -4296,6 +4355,7 @@ fun LauncherScreen(
                                 iconStyle = settings.iconStyle,
                                 fontFamily = fontFamily,
                                 loadIcon = loadIcon,
+                                onLongClick = { handleLongPressPin(app) },
                                 onClick = {
                                     onDrawerOpenChange(false)
                                     onLaunchApp(app.packageName)
@@ -4810,7 +4870,7 @@ fun LauncherScreen(
                             items(visibleApps, key = { "drawer_\${it.packageName}" }) { app ->
                                 AppRow(
                                     app = app,
-                                    subtitle = app.category.labelEs,
+                                    subtitle = if (app.isPinned) "Fijada · \${app.category.labelEs}" else app.category.labelEs,
                                     itemSp = itemSp,
                                     fgColor = fgColor,
                                     surfaceColor = surfaceColor,
@@ -4818,6 +4878,7 @@ fun LauncherScreen(
                                     iconStyle = settings.iconStyle,
                                     fontFamily = fontFamily,
                                     loadIcon = loadIcon,
+                                    onLongClick = { handleLongPressPin(app) },
                                     onClick = {
                                         onDrawerOpenChange(false)
                                         onLaunchApp(app.packageName)
@@ -4855,6 +4916,7 @@ fun LauncherScreen(
                                             categoryApps.forEach { app ->
                                                 AppRow(
                                                     app = app,
+                                                    subtitle = if (app.isPinned) "Fijada" else null,
                                                     itemSp = itemSp,
                                                     fgColor = fgColor.copy(alpha = 0.92f),
                                                     surfaceColor = surfaceColor,
@@ -4862,6 +4924,7 @@ fun LauncherScreen(
                                                     iconStyle = settings.iconStyle,
                                                     fontFamily = fontFamily,
                                                     loadIcon = loadIcon,
+                                                    onLongClick = { handleLongPressPin(app) },
                                                     onClick = {
                                                         onDrawerOpenChange(false)
                                                         onLaunchApp(app.packageName)
@@ -4908,6 +4971,25 @@ fun LauncherScreen(
 
         if (settings.theme == LauncherThemeMode.EREADER) {
             Box(modifier = Modifier.fillMaxSize().background(warmthTint))
+        }
+
+        if (pinFeedbackMessage != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .systemBarsPadding()
+                    .padding(bottom = 86.dp)
+                    .background(fgColor, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = pinFeedbackMessage.orEmpty(),
+                    color = surfaceColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = fontFamily
+                )
+            }
         }
     }
 }
@@ -5153,6 +5235,7 @@ fun WeatherStatusIcon(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppRow(
     app: InstalledApp,
@@ -5165,13 +5248,17 @@ private fun AppRow(
     fontFamily: FontFamily,
     loadIcon: (String) -> ImageBitmap?,
     compact: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val adjustedSp = if (compact) (itemSp - 2).coerceAtLeast(12) else itemSp
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .padding(vertical = if (compact) 7.dp else 9.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -5557,12 +5644,7 @@ class MainActivity : ComponentActivity() {
                             reloadAppsList()
                         }
                     },
-                    onTogglePinned = { pkg ->
-                        val updated = if (pinnedState.contains(pkg)) pinnedState - pkg else pinnedState + pkg
-                        pinnedState = updated
-                        prefs.savePinnedPackages(updated)
-                        reloadAppsList()
-                    },
+                    onTogglePinned = { pkg -> togglePinnedPackage(pkg) },
                     onClearPinned = {
                         pinnedState = emptySet()
                         prefs.savePinnedPackages(emptySet())
@@ -5690,6 +5772,7 @@ class MainActivity : ComponentActivity() {
                     onOpenRestrictedSettings = {
                         NotificationStore.openAppDetailsSettings(this@MainActivity)
                     },
+                    onTogglePinned = { pkg -> togglePinnedPackage(pkg) },
                     onLaunchApp = { pkg ->
                         exitDeskMode()
                         drawerOpenState = false
@@ -5784,6 +5867,17 @@ class MainActivity : ComponentActivity() {
         } catch (_: Throwable) {
             locationPermissionHint = "No se pudo abrir el diálogo del sistema. Activá Ubicación desde Ajustes."
         }
+    }
+
+    private fun togglePinnedPackage(pkg: String) {
+        val updated = if (pinnedState.contains(pkg)) {
+            pinnedState - pkg
+        } else {
+            (pinnedState + pkg).toCollection(LinkedHashSet())
+        }
+        pinnedState = updated
+        prefs.savePinnedPackages(updated)
+        reloadAppsList()
     }
 
     private fun reloadAppsList() {
