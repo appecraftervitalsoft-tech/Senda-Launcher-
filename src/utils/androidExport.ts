@@ -3208,16 +3208,14 @@ fun LauncherScreen(
         val tempUnit = if (settings.weatherFahrenheit) "°F" else "°C"
 
         if ((isLandscape || isDeskMode) && !isDrawerOpen) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .systemBarsPadding()
                     .padding(horizontal = 28.dp, vertical = 18.dp)
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -3295,8 +3293,9 @@ fun LauncherScreen(
 
                 Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 24.dp)
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
                         .graphicsLayer { alpha = if (isDeskDimmed) 0.45f else 1f },
                     horizontalArrangement = Arrangement.spacedBy(28.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -5204,6 +5203,7 @@ fun LauncherAppIcon(
   const mainActivityKt = `package ${pkgId}
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
@@ -5237,6 +5237,7 @@ import ${pkgId}.model.WeatherSourceMode
 import ${pkgId}.service.NotificationStore
 import ${pkgId}.ui.LauncherScreen
 import ${pkgId}.ui.SettingsScreen
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -5405,7 +5406,8 @@ class MainActivity : ComponentActivity() {
                                 weatherState = fresh
                                 prefs.saveCachedWeather(fresh)
                             }
-                        } catch (_: Throwable) {
+                        } catch (e: Throwable) {
+                            if (e is CancellationException) throw e
                         }
                         delay(30L * 60L * 1000L)
                     }
@@ -5845,6 +5847,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @SuppressLint("SourceLockedOrientationActivity")
     private fun applyDeskWindowMode() {
         try {
             requestedOrientation = if (deskModeActive) {
@@ -5864,6 +5867,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("QueryPermissionsNeeded")
     private fun openClockAndAlarms() {
         val intentActions = listOf(
             AlarmClock.ACTION_SHOW_ALARMS,

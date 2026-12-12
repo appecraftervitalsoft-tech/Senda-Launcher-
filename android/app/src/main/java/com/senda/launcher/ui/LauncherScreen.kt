@@ -283,16 +283,14 @@ fun LauncherScreen(
 
         if ((isLandscape || isDeskMode) && !isDrawerOpen) {
             // Modo horizontal: Estación reloj & clima a pantalla completa
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .systemBarsPadding()
                     .padding(horizontal = 28.dp, vertical = 18.dp)
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -370,8 +368,9 @@ fun LauncherScreen(
 
                 Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 24.dp)
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
                         .graphicsLayer { alpha = if (isDeskDimmed) 0.45f else 1f },
                     horizontalArrangement = Arrangement.spacedBy(28.dp),
                     verticalAlignment = Alignment.CenterVertically
